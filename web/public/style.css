@@ -30,7 +30,7 @@
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --out: cubic-bezier(0.23, 1, 0.32, 1);
   --side-w: 256px;
-  --panel-w: clamp(360px, 28vw, 440px);
+  --panel-w: clamp(320px, 24vw, 380px);
 }
 
 * { box-sizing: border-box; }
@@ -104,7 +104,7 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .count:empty { display: none; }
 
 /* headers: plain title, one hairline */
-.top { display: flex; align-items: center; gap: 6px; height: 48px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--line); flex: none; }
+.top { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 12px 0 24px; border-bottom: 1px solid var(--line); flex: none; }
 .panel-toggle { display: none; }
 .title { min-width: 0; margin-right: auto; display: flex; align-items: center; gap: 10px; }
 .title h1 { font-size: 15px; font-weight: 400; margin: 0; line-height: 1.3; white-space: nowrap; }
@@ -117,7 +117,7 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 /* ---------- sidebar ---------- */
 .side { border-right: 1px solid var(--line); background: var(--side); overflow: hidden; }
-.side-head { display: flex; align-items: center; justify-content: space-between; height: 48px; padding: 0 10px 0 20px; flex: none; }
+.side-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 10px 0 20px; flex: none; }
 .side-title { font-size: 15px; white-space: nowrap; }
 .side-full { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .side-tabs { margin: 6px 10px 10px; }
@@ -155,12 +155,12 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 .msg { overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(80%, 560px); display: flex; flex-direction: column; align-items: flex-end; }
-.bubble { background: var(--bubble); padding: 10px 16px; border-radius: 12px; white-space: pre-wrap; font-size: 15px; line-height: 1.5; }
+.bubble { background: var(--bubble); padding: 10px 16px; border-radius: 12px; white-space: pre-wrap; font-size: 15px; line-height: 1.45; }
 .msg.user.pending .bubble { opacity: .55; }
 .msg time { font-size: 13px; color: var(--faint); margin-top: 6px; }
 
 /* long-form text */
-.prose { font-size: 15px; line-height: 1.55; color: var(--fg); }
+.prose { font-size: 15px; line-height: 1.45; color: var(--fg); }
 .prose > :first-child { margin-top: 0; }
 .prose > :last-child { margin-bottom: 0; }
 .prose p, .prose ul, .prose ol, .prose pre, .prose table, .prose blockquote { margin: 0 0 14px; }
@@ -185,7 +185,8 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 
 /* tool activity and notices: readable grey, not tiny */
 .line { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); padding: 1px 0; margin: -14px 0; }
-.line .dot:not(.go):not(.wait):not(.stop) { display: none; }
+/* in the conversation a dot shows only for "working" and for errors */
+.line .dot:not(.pulse):not(.stop) { display: none; }
 .activity summary { cursor: pointer; list-style: none; width: fit-content; }
 .activity summary::-webkit-details-marker { display: none; }
 .activity summary:hover { color: var(--fg); }
@@ -224,6 +225,12 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .card-title { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 14px; font-weight: 500; }
 .card-title svg { color: var(--muted); }
 .card-title .sub { color: var(--muted); font-weight: 400; display: block; font-size: 14px; margin-top: 2px; }
+/* Router down: one slim row, not a tall card */
+.card.down { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; }
+.card.down .card-title { flex: 1; min-width: 0; align-items: center; }
+.card.down .card-title > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.card.down .card-title .sub { display: inline; margin: 0; }
+.card.down .btn { height: 30px; }
 .card.alerting { border-color: var(--border-strong); }
 .card.down .card-title svg { color: var(--red); }
 .card details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
@@ -282,7 +289,9 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .post.brief .post-foot { justify-content: flex-end; }
 .post.flagged .post-card { box-shadow: 0 0 0 1.5px var(--fg); border-radius: 12px; }
 .post.flagged:not(.brief) .post-card { padding: 8px 12px; margin: 0 -12px; }
-.post-body, .post-body.prose { font-size: 14px; line-height: 1.55; }
+.post-body, .post-body.prose { font-size: 14px; line-height: 1.45; }
+/* filter chips: a dot only where something is happening or needs the user */
+.chip .dot:not(.go):not(.wait):not(.stop) { display: none; }
 .post-body.prose p, .post-body.prose ul, .post-body.prose ol, .post-body.prose pre, .post-body.prose blockquote, .post-body.prose table { margin-bottom: 10px; }
 .post-body.prose h1, .post-body.prose h2, .post-body.prose h3, .post-body.prose h4 { font-size: 14px; margin: 14px 0 6px; }
 .post-body.clamped { max-height: 180px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }

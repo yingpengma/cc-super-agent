@@ -317,7 +317,8 @@ function renderItem(it) {
   if (it.role === 'user') {
     const i = pendingEls.findIndex((p) => p.dataset.text === it.text.trim());
     if (i >= 0) { pendingEls[i].remove(); pendingEls.splice(i, 1); }
-    messages.append(h('div', { class: 'msg user' }, h('div', { class: 'bubble' }, it.text), h('time', { datetime: it.ts }, clock(it.ts))));
+    // No visible timestamp under each prompt; the time shows on hover.
+    messages.append(h('div', { class: 'msg user', title: new Date(it.ts).toLocaleString() }, h('div', { class: 'bubble' }, it.text)));
   } else if (it.role === 'assistant') {
     const el = h('div', { class: 'msg prose' });
     el.innerHTML = markdown(it.text);
