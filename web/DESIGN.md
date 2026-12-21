@@ -10,7 +10,7 @@ The Web UI follows the details of Claude Code's desktop app, without copying its
 - **Tight inside, airy between.** Line height 1.45 inside a message (Claude Code measures about 1.4), 14px between paragraphs, 36px between turns. Tool activity lines sit closer to the turn they belong to.
 - **No chrome around the transcript.** No avatars, no cards. A prompt is a soft grey bubble on the right; a reply is plain text. A Router brief is a prompt to a Worker, so it is a bubble; a Worker's report is plain text.
 - **Selection is a rounded grey block.** Sidebar rows, filters, toolbar toggles share one shape: 8px radius, translucent grey when selected, fainter on hover.
-- **Hairlines, not boxes.** One 1px line under each 48px header and between panes. Cards have a thin border and no shadow.
+- **Hairlines, not boxes.** One 1px line under each 44px header and between panes. Cards have a thin border and no shadow.
 - **A plain composer.** 44px tall, 12px radius, thin border. The send arrow is grey until there is text. Keyboard hints sit in a 13px line under it.
 - **Nothing that is not content.** No timestamp under each prompt (it shows on hover). In the conversation a status dot appears only while the Router is working or on an error; filter chips show a dot only for running or waiting tasks. "Router is not running" is one slim row above the composer, not a card.
 - **Actions on hover.** "Not right" under a message shows only when the pointer is over it.
