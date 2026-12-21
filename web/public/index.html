@@ -21,6 +21,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM12 8v4M12 16h.01" /></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></symbol>
     <symbol id="i-panel-r" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M15 3v18" /></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0" /></symbol>
@@ -58,9 +59,9 @@
       <button id="side-toggle" class="icon-btn" aria-controls="side" aria-expanded="true"><svg><use href="#i-panel"/></svg></button>
     </div>
     <div class="side-full">
-      <div class="seg side-tabs" role="tablist">
-        <button role="tab" class="seg-item" data-side-tab="tasks" aria-selected="true"><span data-i18n="inFlight"></span><span class="count" id="count-tasks"></span></button>
-        <button role="tab" class="seg-item" data-side-tab="runs" aria-selected="false"><span data-i18n="workers"></span><span class="count" id="count-runs"></span></button>
+      <div class="side-nav" role="tablist">
+        <button role="tab" class="nav-item" data-side-tab="tasks" aria-selected="true"><svg><use href="#i-list"/></svg><span data-i18n="inFlight"></span><span class="count" id="count-tasks"></span></button>
+        <button role="tab" class="nav-item" data-side-tab="runs" aria-selected="false"><svg><use href="#i-users"/></svg><span data-i18n="workers"></span><span class="count" id="count-runs"></span></button>
       </div>
       <div class="side-list">
         <ul class="list" id="tasks" role="tabpanel"></ul>

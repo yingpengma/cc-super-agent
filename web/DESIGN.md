@@ -28,7 +28,10 @@ The Web UI follows the details of Claude Code's desktop app, without copying its
 | `--ink` | `#1f1f1e` | primary button, live send button |
 | `--red` | `#c4352b` | errors and a stopped Router only |
 
-- Widths: sidebar 256px; work-group panel `clamp(320px, 24vw, 380px)`; conversation column 800px with 48px side padding.
+- Widths: sidebar 256px; work-group panel `clamp(320px, 24vw, 380px)`; conversation column 960px with 48px side padding (about 860px of text, as in Claude Code).
+- Sidebar top: Tasks and Workers are a short nav list with icons, 34px rows, grey block when selected — not a segmented control.
+- Expandable lines (tool steps, Worker progress) end in a small chevron that turns down when open.
+- Blockquotes: 3px grey bar, grey text.
 - Radius: rows, buttons, toggles, quoted message 8px; inline code 4px; code blocks, prompt bubbles, composer, cards 10–12px; dialog 14px.
 - Icons: line icons, 1.5px stroke, 18px.
 - Status dots, always beside text: solid dark = alive or running (pulses while working), hollow dark ring = waiting for the user, hollow grey ring = done, grey = idle, red = stopped or failed.
