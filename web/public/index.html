@@ -7,8 +7,6 @@
 <meta name="theme-color" content="#ffffff">
 <title>Super-agent</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<!-- Self-hosted Noto Serif SC (titles) and Noto Sans SC (everything else); no CDN. -->
-<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
@@ -108,12 +106,12 @@
         <form id="composer" class="composer">
           <div class="quote" id="quote" hidden></div>
           <label for="input" class="sr-only" data-i18n="inputLabel"></label>
-          <textarea id="input" rows="2" data-i18n-placeholder="inputPlaceholder"></textarea>
+          <textarea id="input" rows="1" data-i18n-placeholder="inputPlaceholder"></textarea>
           <div class="composer-foot">
-            <span class="hint" data-i18n="hint"></span>
             <button type="submit" id="send" class="send" data-i18n-label="send"><svg><use href="#i-send"/></svg></button>
           </div>
         </form>
+        <div class="dock-meta"><span class="hint" data-i18n="hint"></span></div>
       </div>
     </div>
 

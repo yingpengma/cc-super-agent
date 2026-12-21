@@ -325,7 +325,7 @@ function renderItem(it) {
 }
 
 function emptyState() {
-  return h('div', { class: 'empty' }, h('div', { class: 'badge' }, icon('chat')), h('h2', {}, T.emptyTitle), h('p', {}, T.emptyBody));
+  return h('div', { class: 'empty' }, h('h2', {}, T.emptyTitle), h('p', {}, T.emptyBody));
 }
 
 function addItems(items, { initial } = {}) {
@@ -496,13 +496,11 @@ function renderSide() {
         h('div', { class: 'name' }, dot(runningIds.has(t.id) ? 'go pulse' : taskDot(t)), h('span', {}, t.title)),
         h('div', { class: `sub${t.warn ? ' warn' : ''}` }, [t.id, t.project, t.note || taskStatusText(t)].filter(Boolean).join(' · ')),
       ),
-      icon('chev'),
     )));
   const pastRows = past.map((t) => h('li', { class: 'past' },
-    h('button', { class: 'row', 'aria-current': sel(t.id), title: t.outcome || '', onclick: () => selectTask(filter === t.id ? null : t.id) },
+    h('button', { class: 'row', 'aria-current': sel(t.id), title: [`${t.id} · ${t.project} · ${taskStatusText(t)}`, t.outcome].filter(Boolean).join('\n'), onclick: () => selectTask(filter === t.id ? null : t.id) },
       h('div', {},
-        h('div', { class: 'name' }, dot(/^dropped/i.test(t.status) ? '' : 'done'), h('span', {}, t.title)),
-        h('div', { class: 'sub' }, [t.id, t.project, taskStatusText(t)].filter(Boolean).join(' · ')),
+        h('div', { class: 'name' }, h('span', {}, t.title)),
       ),
       h('span', { class: 'meta' }, ago(t.updated)),
     )));
@@ -579,22 +577,19 @@ function postEl(it) {
   const open = expanded.has(it.id);
   const body = h('div', { class: `post-body prose${long && !open ? ' clamped' : ''}` });
   body.innerHTML = markdown(it.text);
-  const isRouter = it.from === 'router';
+  // A brief is a prompt to a Worker, so it reads like a prompt: a grey bubble on
+  // the right. A Worker's reply is plain text, like an assistant turn.
   return h('article', { class: `post ${it.kind}${quoteItem && quoteItem.id === it.id ? ' flagged' : ''}`, 'data-id': it.id },
-    h('div', { class: `avatar ${isRouter ? 'router' : 'worker'}` }, isRouter ? 'R' : it.from),
-    h('div', {},
-      h('div', { class: 'post-head' },
-        h('b', {}, who(it.from)), h('span', { class: 'to' }, `→ ${who(it.to)}`),
-        h('span', { class: 'kind' }, kindLabel(it.kind)),
-        it.task && !filter ? h('span', { class: 'task' }, taskTitle(it.task)) : null,
-        h('time', { datetime: it.ts, title: new Date(it.ts).toLocaleString() }, clock(it.ts)),
-      ),
-      h('div', { class: 'post-card' }, body,
-        h('div', { class: 'post-foot' },
-          long ? h('button', { class: 'more', onclick: () => { open ? expanded.delete(it.id) : expanded.add(it.id); renderFeed(); } }, open ? T.less : T.more) : null,
-          h('button', { class: 'flag', title: T.flag, onclick: () => setQuote(it) }, icon('flag'), h('span', {}, T.flag)),
-        ),
-      ),
+    h('div', { class: 'post-head' },
+      h('b', {}, who(it.from)), h('span', { class: 'to' }, `→ ${who(it.to)}`),
+      h('span', { class: 'kind' }, kindLabel(it.kind)),
+      it.task && !filter ? h('span', { class: 'task' }, taskTitle(it.task)) : null,
+      h('time', { datetime: it.ts, title: new Date(it.ts).toLocaleString() }, clock(it.ts)),
+    ),
+    h('div', { class: 'post-card' }, body),
+    h('div', { class: 'post-foot' },
+      long ? h('button', { class: 'more', onclick: () => { open ? expanded.delete(it.id) : expanded.add(it.id); renderFeed(); } }, open ? T.less : T.more) : null,
+      h('button', { class: 'flag', title: T.flag, onclick: () => setQuote(it) }, icon('flag'), h('span', {}, T.flag)),
     ),
   );
 }
@@ -654,6 +649,7 @@ function setQuote(it) {
     showView('chat');
     input.focus();
   }
+  grow();
   renderFeed();
 }
 function quotedText(it, note) {
@@ -733,7 +729,11 @@ document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListen
 
 // composer
 const input = $('input');
-function grow() { input.style.height = 'auto'; input.style.height = `${Math.max(input.scrollHeight, 52)}px`; }
+// Grow with the text; the send arrow stays faint until there is something to send.
+function grow() {
+  input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`;
+  $('composer').classList.toggle('has-text', input.value.trim() !== '' || !!quoteItem);
+}
 input.addEventListener('input', grow);
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {

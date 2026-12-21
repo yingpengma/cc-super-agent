@@ -386,16 +386,16 @@ async function sendToRouter(text) {
 }
 
 // ---------- HTTP ----------
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; font-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
 };
 
-function send(res, code, body, type = 'application/json; charset=utf-8', cache = 'no-store') {
-  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': cache, ...SECURITY });
+function send(res, code, body, type = 'application/json; charset=utf-8') {
+  res.writeHead(code, { 'Content-Type': type, 'Cache-Control': 'no-store', ...SECURITY });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
@@ -415,15 +415,8 @@ const server = http.createServer(async (req, res) => {
 
   if (!p.startsWith('/api/')) {
     const name = p === '/' ? 'index.html' : p.slice(1);
-    // Fonts are self-hosted under public/fonts/ and never change, so they may be cached.
-    const font = /^fonts\/[\w.-]+\.woff2$/.test(name);
-    if (!font && !/^[\w.-]+$/.test(name)) return send(res, 404, 'Not found', 'text/plain');
+    if (!/^[\w.-]+$/.test(name)) return send(res, 404, 'Not found', 'text/plain');
     const file = path.join(pub, name);
-    if (font) {
-      let bytes;
-      try { bytes = fs.readFileSync(file); } catch { return send(res, 404, 'Not found', 'text/plain'); }
-      return send(res, 200, bytes, TYPES['.woff2'], 'public, max-age=31536000, immutable');
-    }
     const data = read(file);
     if (data === null) return send(res, 404, 'Not found', 'text/plain');
     return send(res, 200, data, TYPES[path.extname(name)] || 'application/octet-stream');
