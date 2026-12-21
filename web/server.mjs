@@ -168,11 +168,22 @@ async function routerPane() {
 }
 
 // ---------- work records ----------
+// A task file starts with front matter that bin/task keeps; the rest is
+// Markdown for people to read.
+function frontMatter(text) {
+  const fields = {};
+  const m = (text || '').match(/^---\n([\s\S]*?)\n---\n?/);
+  if (!m) return { fields, body: text || '' };
+  for (const line of m[1].split('\n')) {
+    const i = line.indexOf(':');
+    if (i > 0) fields[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return { fields, body: text.slice(m[0].length) };
+}
+
 function taskStatus(file) {
   const t = read(rel(file));
-  if (t === null) return null;
-  const m = t.match(/^- Status:\s*(.+)$/m);
-  return m ? m[1].trim() : '';
+  return t === null ? null : frontMatter(t).fields.status || '';
 }
 
 function parseIndex() {
@@ -242,10 +253,19 @@ function parseWorker(id, file) {
     let o; try { o = JSON.parse(line); } catch { continue; }
     if (o.isSidechain || o.isMeta || o.isCompactSummary) continue;
     const content = o.message && o.message.content;
-    if (o.type === 'user') {
+    if (o.type === 'attachment' && o.attachment && o.attachment.type === 'queued_command') {
+      // A brief that reached the Worker mid-turn: the turn goes on, so what the
+      // Worker said before it was progress.
+      const t = textOf(o.attachment.prompt).trim();
+      if (!t) continue;
+      if (round) { round.texts.forEach((x) => items.push({ ...x, kind: 'progress' })); round.texts = []; }
+      items.push({ id: o.uuid || `${o.timestamp}:queued`, ts: o.timestamp, task: id, kind: 'brief', from: 'router', to: id, text: t });
+      if (!round) round = { texts: [] };
+    } else if (o.type === 'user') {
       if (Array.isArray(content) && content.some((b) => b.type === 'tool_result')) continue;
       const t = textOf(content).trim();
       if (!t || /^<(system-reminder|local-command|command-|bash-|task-notification)/.test(t)) continue;
+      if (/^\[Request interrupted/.test(t)) continue;
       close();
       items.push({ id: o.uuid, ts: o.timestamp, task: id, kind: 'brief', from: 'router', to: id, text: t });
       round = { texts: [] };
@@ -323,20 +343,15 @@ function pastTasks(openFiles) {
   return names.map((n) => {
     const file = `tasks/${n}`;
     if (openFiles.has(file)) return null;
-    const t = read(rel(file)) || '';
-    const head = (t.match(/^#\s+(.+)$/m) || [])[1] || n.replace(/\.md$/, '');
+    const { fields, body } = frontMatter(read(rel(file)) || '');
+    const head = (body.match(/^#\s+(.+)$/m) || [])[1] || n.replace(/\.md$/, '');
     const idm = head.match(/^(\d+)\s+(.*)$/);
-    const field = (k) => ((t.match(new RegExp(`^- ${k}:\\s*(.+)$`, 'm')) || [])[1] || '').trim();
-    const proj = field('Project');
-    const outcome = ((t.split(/^## Outcome\s*$/m)[1] || '').trim().split('\n')[0] || '').slice(0, 200);
-    // When it ended: the last dated line of its log, else the file's mtime.
-    const dates = [...(t.split(/^## Log\s*$/m)[1] || '').matchAll(/^- (\d{4}-\d{2}-\d{2}(?:[T ][\d:]+)?)/gm)].map((m) => m[1]);
-    let mtime = dates.length ? dates[dates.length - 1] : '';
-    if (!mtime) { try { mtime = fs.statSync(rel(file)).mtime.toISOString(); } catch {} }
+    const outcome = ((body.split(/^## Outcome\s*$/m)[1] || '').trim().split('\n')[0] || '').slice(0, 200);
+    let updated = fields.updated || '';
+    if (!updated) { try { updated = fs.statSync(rel(file)).mtime.toISOString(); } catch {} }
     return {
-      id: idm ? idm[1] : head, title: idm ? idm[2] : head, file,
-      project: (proj.match(/\[([^\]]+)\]/) || [])[1] || proj,
-      status: field('Status'), outcome, updated: mtime,
+      id: fields.id || (idm ? idm[1] : head), title: fields.title || (idm ? idm[2] : head), file,
+      project: fields.project || '', status: fields.status || '', outcome, updated,
     };
   }).filter(Boolean).sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true }));
 }
@@ -424,7 +439,7 @@ const server = http.createServer(async (req, res) => {
       const file = url.searchParams.get('file') || '';
       if (!/^tasks\/[\w.-]+\.md$/.test(file)) return send(res, 400, { error: 'bad file' });
       const text = read(rel(file));
-      return text === null ? send(res, 404, { error: 'not found' }) : send(res, 200, { file, text });
+      return text === null ? send(res, 404, { error: 'not found' }) : send(res, 200, { file, text: frontMatter(text).body });
     }
 
     if (req.method === 'GET' && p === '/api/events') {

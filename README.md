@@ -29,6 +29,8 @@ You keep **one** conversation. Behind it, a Router hands each piece of work to i
 | Where you talk | One tab per project | One conversation, always the same |
 | Who remembers what each session was doing | You | The Router, in Markdown files you can read |
 | Starting work in another project | Open a terminal, `cd`, explain the context again | Say it in one sentence |
+| Two sessions working in the same repository | They overwrite each other's changes | Each task gets its own worktree and merges back when verified |
+| Telling a busy session to stop | Wait for it to finish, or switch to its tab | Say it once; the Worker is interrupted on the spot |
 | A session stuck on a permission prompt or a loop | You find out when you happen to look | The Watchdog flags it within 15 minutes |
 | Closing your laptop | Everything stops | The Router keeps running on your server |
 | What reaches you | Every step of every session | A result, or one question |
@@ -37,12 +39,13 @@ You keep **one** conversation. Behind it, a Router hands each piece of work to i
 
 - 🧭 **One Router, many Workers.** The Router never does the work itself, so it is always free to take your next message. Each task gets its own Worker session in its own project, loading that project's `CLAUDE.md` and memory.
 - 🗣️ **Your words, not a summary.** Workers receive your request verbatim and read the original material themselves. The Router adds no plans of its own. Standing rules reach every Worker through its system prompt, so a brief carries only what is new.
-- 🔁 **Follow-ups reach the same Worker.** Every task keeps a fixed session id, so "also make the button blue" resumes the Worker that already has the context. A follow-up sent while it is busy is queued, not lost.
+- 🔁 **Follow-ups reach the same Worker, even mid-task.** Every task keeps a fixed session id, so "also make the button blue" reaches the Worker that already has the context. Workers take streaming input: a follow-up sent while one is busy goes straight in, and it reads it at its next step instead of after it finishes.
+- 🌿 **Parallel tasks don't collide.** In a git project, every task works in its own worktree and branch, and the Worker merges it back once the work is verified, or asks you if it can't do so cleanly. Tasks in a project without git take turns.
 - 🐕 **A Watchdog outside the system.** A separate process, driven by cron, notices Workers that died, went silent, loop, drift off course, or wait on a prompt nobody answers. It watches the Router too.
 - ♾️ **Always on.** On a server, the Router lives in tmux under systemd, resumes its own session after any restart, and picks up from its records.
-- 🧠 **A memory you can read.** Your preferences go into Claude Code's memory. Your work goes into a three-layer Markdown wiki: an index, one file per task, one per project. The Router follows links one hop at a time instead of loading everything.
+- 🧠 **A memory you can read.** Your preferences go into Claude Code's memory. Your work goes into a three-layer Markdown wiki: an index, one file per task, one per project. The Router follows links one hop at a time instead of loading everything. Task state is kept by scripts: each Worker report is recorded the moment its turn ends, and the index is generated, so nothing depends on the Router remembering to write it down.
 - 🪞 **A digital twin of you.** The hub learns where you differ from what the model would do by default: every place you corrected, refused or overrode an agent. Reviewed with you, these become a written model of your judgment and taste, so an agent can decide as you would while you are away, and knows which calls stay yours. See [`twin/README.md`](twin/README.md).
-- 🛑 **You stay in control.** "Hold this" survives Worker restarts until you lift it. `bin/pause` stops everything at once. Workers never get permissions you did not grant.
+- 🛑 **You stay in control.** "Stop" or "hold this" interrupts the running Worker at once, and a hold survives Worker restarts until you lift it. `bin/pause` stops everything at once. Workers never get permissions you did not grant.
 - 🌐 **In the terminal or in the browser.** Talk to the Router in its terminal, or open the Web UI: your chat with the Router on one side, and on the other a work group showing every message between the Router and its Workers, where you can flag any message as not right and send it back to the Router. Both are the same conversation.
 - 🔒 **Private by default.** The repository tracks a whitelist of framework files. Your tasks, projects, logs and memory never leave your machine.
 
@@ -54,9 +57,9 @@ You keep **one** conversation. Behind it, a Router hands each piece of work to i
 </picture>
 
 1. **You say something.** The Router decides whether it is new work, a follow-up to existing work, or neither.
-2. **The Router records first, then acts.** It writes the task file and its line in `INDEX.md`, confirms in one sentence what it understood, then dispatches.
-3. **A Worker does the work** in the project's own directory, carries local changes through to a verified result, and stops to ask the moment a decision belongs to you.
-4. **The Worker reports** `ready`, `blocked`, `failed` or `dropped`, with a one-line result and at most one question. The Router writes you a fresh, short message. It never forwards the raw report.
+2. **The Router records first, then acts.** It creates the task with `bin/task new`, confirms in one sentence what it understood, then dispatches.
+3. **A Worker does the work** in its own worktree of the project, carries local changes through to a verified result, merges them back, and stops to ask the moment a decision belongs to you. Follow-ups and stops reach it while it works.
+4. **The Worker reports** `ready`, `blocked`, `failed` or `dropped`, with a one-line result and at most one question. `bin/dispatch` records the report in the task, and the Router writes you a fresh, short message. It never forwards the raw report.
 5. **The Watchdog** checks every 15 minutes for anything that stopped without telling anyone.
 
 The rules the Router follows are in [AGENTS.md](AGENTS.md). They are the whole system: read them to know exactly what the agent will and will not do.
@@ -87,7 +90,7 @@ Router: The homepage title is larger; PR #42 is ready for review.
 
 ## Quick start
 
-**Requirements:** Linux with bash, `flock` and `uuidgen` (util-linux), and the Claude Code CLI, signed in (tested with 2.1.316). The Watchdog needs cron. An always-on Router needs tmux, systemd and root. The Web UI needs Node.js, which Claude Code already installs.
+**Requirements:** Linux with bash, `flock` and `uuidgen` (util-linux), `jq`, git, and the Claude Code CLI, signed in (tested with 2.1.353). The Watchdog needs cron. An always-on Router needs tmux, systemd and root. The Web UI needs Node.js, which Claude Code already installs.
 
 There are two ways to talk to the Router. Both reach the same Router and the same records, so you can switch at any time.
 
@@ -137,7 +140,9 @@ Close any other Claude Code session in this directory before installing the Rout
 | [`templates/brief.md`](templates/brief.md) | The template every brief to a Worker starts from |
 | [`templates/worker-rules.md`](templates/worker-rules.md) | Standing rules that `bin/dispatch` adds to every Worker's system prompt |
 | [`twin/README.md`](twin/README.md) | The method for building your digital twin |
-| [`bin/dispatch`](bin/dispatch) | Starts or resumes a task's Worker, with queueing, a concurrency cap and retries |
+| [`bin/dispatch`](bin/dispatch) | Starts or resumes a task's Worker in its own worktree, sends follow-ups into a running one, records its reports; with a concurrency cap and retries |
+| [`bin/stop`](bin/stop) | Interrupts a running Worker at once, optionally with a correction |
+| [`bin/task`](bin/task) | Creates tasks, changes their state and generates `INDEX.md` |
 | [`bin/pause`](bin/pause), [`bin/resume`](bin/resume) | Pause and resume all automatic processing |
 | [`watchdog/`](watchdog) | The Watchdog's instructions, its runner and its cron installer |
 | [`router/`](router) | The scripts that keep the Router running |
@@ -164,10 +169,10 @@ How their modules map onto Claude Code:
 
 | Super-agent module | In cc-super-agent |
 | --- | --- |
-| Two layers: Router and Workers | ✅ The hub session routes; `claude -p` sessions in project directories do the work |
-| Full-duplex interaction | ✅ Workers run as background commands; the Router keeps talking |
+| Two layers: Router and Workers | ✅ The hub session routes; `claude -p` sessions, each in its own worktree of a project, do the work |
+| Full-duplex interaction | ✅ Workers run as background commands; the Router keeps talking, and its follow-ups and stops reach a Worker in the middle of its turn |
 | Chain of recall | ✅ A linked Markdown wiki, read one hop at a time |
-| Separating compute from state | ✅ All state on disk; the Router resumes its fixed session after any restart |
+| Separating compute from state | ✅ All state on disk, kept by scripts; the Router resumes its fixed session after any restart |
 | Watchdog | ✅ An independent cron-driven pass over Workers and the Router |
 | Event-driven triggers | 🚧 Not yet: work starts when you ask |
 | Remote execution environments | 🚧 Not yet: Workers run on the same machine |
@@ -186,7 +191,7 @@ Ideas and issues are welcome.
 ## FAQ
 
 **Does this modify Claude Code?**
-No. It uses `claude -p`, `--session-id`, `--resume`, `SendMessage`, cron, tmux and systemd, all as they ship.
+No. It uses `claude -p` with streaming input, `--session-id`, `--resume`, `SendMessage`, git worktrees, cron, tmux and systemd, all as they ship.
 
 **Do Workers run with elevated permissions?**
 No. Each Worker uses your own Claude Code settings for its project. The hub never grants more, and never sends work refused in one session to another.

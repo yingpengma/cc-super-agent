@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Lift a pause set by bin/pause, and list the tasks whose queued briefs wait.
-# Start each of them with:  bin/dispatch <task-id> <project-dir> -
+# Send each of them with:  bin/dispatch <task-id> -
 set -euo pipefail
 hub="$(cd "$(dirname "$0")/.." && pwd)"
 if [ ! -f "$hub/.paused" ]; then
@@ -12,6 +12,6 @@ fi
 for d in "$hub"/.runs/*/; do
   [ -d "$d/pending" ] && [ -n "$(ls -A "$d/pending")" ] || continue
   if [ -f "$d/pid" ] && kill -0 "$(cat "$d/pid")" 2>/dev/null; then continue; fi
-  echo "Waiting: bin/dispatch $(basename "$d") $(cat "$d/project") -"
+  echo "Waiting: bin/dispatch $(basename "$d") -"
 done
 exit 0

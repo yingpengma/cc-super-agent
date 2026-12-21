@@ -2,8 +2,9 @@
 # Pause all automatic processing of the hub.
 #   bin/pause [reason]
 #
-# While paused: bin/dispatch queues briefs but starts no new round, and the
-# Watchdog skips its passes. Rounds already running are not interrupted.
+# While paused: bin/dispatch queues briefs, starts no Worker and sends nothing
+# into a running one, and the Watchdog skips its passes. A Worker already
+# running finishes its current turn; bin/stop interrupts it.
 # The Router does not dispatch, and tells the user that the hub is paused.
 set -euo pipefail
 hub="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,5 +15,5 @@ fi
 echo "$(date -Is) ${*:-no reason given}" > "$hub/.paused"
 echo "Paused."
 running=$(grep -l '^\(running\|retrying\|queued\)' "$hub"/.runs/*/status 2>/dev/null | xargs -r -n1 dirname | xargs -r -n1 basename || true)
-[ -n "$running" ] && echo "Rounds still running, not interrupted: $(echo $running)"
+[ -n "$running" ] && echo "Workers still running; each finishes its current turn (bin/stop <task-id> interrupts one): $(echo $running)"
 exit 0

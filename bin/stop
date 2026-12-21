@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Stop a task's running Worker at once.
+#
+#   bin/stop <task-id> [brief-file]
+#
+# The tool call in progress is cancelled and the Worker's turn ends. Briefs
+# that have not reached the Worker yet are withdrawn. Given a brief, such as
+# the user's correction, the Worker carries on in the same session with it;
+# if no Worker was running, the brief is dispatched as usual.
+# To put a task on hold, use bin/task hold, which records the hold and stops
+# the Worker with it.
+exec "$(dirname "$0")/dispatch" --stop "$@"

@@ -1,31 +1,51 @@
 #!/usr/bin/env bash
-# Start or continue the Worker of one task.
+# Start a task's Worker, or hand it a brief.
 #
-#   bin/dispatch <task-id> <project-dir> <brief-file> [-- extra claude args]
+#   bin/dispatch <task-id> <brief-file | -> [-- extra claude args]
+#   bin/stop <task-id> [brief-file]                   (bin/dispatch --stop)
 #
-# - The first call for a task starts a new Claude Code session in <project-dir>
-#   with a fixed session id. Later calls resume that session, so a follow-up
-#   reaches the Worker that already holds the task's context.
-# - A call made while the task's Worker is running is queued, not refused. The
-#   running dispatch picks it up when the current round ends, and resumes the
-#   same session with every queued brief at once.
+# The task must exist (bin/task new); its project directory comes from the
+# task file.
+#
+# - The Worker is a `claude -p` session with streaming input and a fixed
+#   session id. The first call for a task starts it; a later call resumes the
+#   same session, so a follow-up reaches the Worker that already holds the
+#   task's context.
+# - A brief that arrives while the task's Worker is running goes straight into
+#   it. Claude Code hands it to the model at the Worker's next step, inside the
+#   current turn: once the tool call in progress returns, before the turn ends.
+#   The Worker's process ends when its turn ends and it has read every brief
+#   sent to it.
+# - bin/stop interrupts the running Worker at once: the tool call in progress
+#   is cancelled and the turn ends. Briefs that have not reached the Worker are
+#   withdrawn. Given a brief, the Worker carries on in the same session with it.
+# - In a git project, each task works in its own worktree,
+#   <repo>/.claude/worktrees/ccsa-<task-id>, on branch ccsa/<task-id>, made
+#   from the branch the main checkout is on. The Worker merges the branch back
+#   when its work is verified (templates/worker-rules.md); bin/task cleanup
+#   removes the worktree once the branch is merged and the task has ended.
+#   Tasks in a project that is not a git repository run one at a time.
 # - At most CCSA_MAX_WORKERS Workers (default 3) run at once across all tasks.
-#   A dispatch waits for a free slot with status `queued`.
-# - A round that fails with a transient error (rate limit, overload, server or
-#   network error) is retried up to 3 times with growing backoff. A retry of a
-#   session that already started tells the Worker to check what it already did
-#   before repeating anything.
-# - Every round appends templates/worker-rules.md (the Workers' standing rules,
-#   including the report format) to the Worker's system prompt, so briefs carry
-#   only the user's words, routing facts and holds.
-# - While the hub is paused (bin/pause), briefs are queued but no round starts.
-#   A round already running is not interrupted. After bin/resume, run
-#   `bin/dispatch <task-id> <project-dir> -` to start the queued briefs; `-`
-#   means no new brief.
+#   A Worker waiting for a slot, or for its project, has status `queued`.
+# - A turn that fails with a transient error (rate limit, overload, server or
+#   network error) is retried up to 3 times with growing backoff; the Worker is
+#   told to check what it already did before repeating anything.
+# - Every session gets templates/worker-rules.md (the Workers' standing rules,
+#   including the report format) in its system prompt, so briefs carry only the
+#   user's words, routing facts and holds.
+# - When a turn ends, the Worker's report (Status, Result, Question) is
+#   recorded in the task through bin/task report, and printed here for the
+#   Router.
+# - While the hub is paused (bin/pause), briefs are queued: no Worker starts
+#   and nothing is sent into a running one. After bin/resume, run
+#   `bin/dispatch <task-id> -` to send the queued briefs; `-` means no new brief.
 #
 # Run state is kept in .runs/<task-id>/ (personal data, never committed):
-#   session-id, project, pid, status, started, ended, result.json, stderr.log,
-#   briefs.log, pending/ (queued briefs)
+#   session-id, project, cwd, pid (this runner), worker-pid, status, started,
+#   ended, result.json (the last turn's result event), stderr.log, briefs.log,
+#   pending/ (briefs waiting for the Worker to start), inflight/ (briefs sent
+#   to the Worker but not yet read by it), in (the Worker's input pipe),
+#   accepting (present while the running Worker takes briefs)
 #   status is one of: queued, running, retrying <n>, paused, exited <code>
 #
 # Permissions: the Worker runs with the user's own Claude Code settings for that
@@ -33,54 +53,145 @@
 # granted them.
 set -euo pipefail
 
-if [ $# -lt 3 ]; then
-  echo "usage: $0 <task-id> <project-dir> <brief-file | -> [-- extra claude args]" >&2
+usage() {
+  echo "usage: bin/dispatch <task-id> <brief-file | -> [-- extra claude args]" >&2
+  echo "       bin/stop <task-id> [brief-file]" >&2
   exit 2
-fi
+}
 
 hub="$(cd "$(dirname "$0")/.." && pwd)"
-task="$1"; project="$(cd "$2" && pwd)"
-if [ "$3" = "-" ]; then brief=""; else brief="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"; fi
-shift 3
+stop=0
+if [ "${1:-}" = "--stop" ]; then stop=1; shift; fi
+[ $# -ge 1 ] || usage
+[ "$stop" = 1 ] || [ $# -ge 2 ] || usage
+task="$("$hub/bin/task" get "$1" id)"
+project="$("$hub/bin/task" get "$task" dir)"
+[ -d "$project" ] || { echo "task $task: project directory $project does not exist" >&2; exit 1; }
+brief=""
+if [ -n "${2:-}" ] && [ "$2" != "-" ]; then
+  [ -f "$2" ] || { echo "no such brief file: $2" >&2; exit 1; }
+  brief="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+fi
+shift $(( $# < 2 ? $# : 2 ))
 [ "${1:-}" = "--" ] && shift
 extra=("$@")
 
 max_workers="${CCSA_MAX_WORKERS:-3}"
 retries=3
 run="$hub/.runs/$task"
-mkdir -p "$run/pending" "$hub/.runs/.slots"
+mkdir -p "$run/pending" "$run/inflight" "$hub/.runs/.slots" "$hub/.runs/.projects"
+[ -p "$run/in" ] || mkfifo "$run/in"
 
-# --- Queue the brief, or become the task's runner -------------------------
+record() { "$hub/bin/task" "$@" >/dev/null || echo "task $task: could not record: bin/task $1" >&2; }
+paused() { [ -f "$hub/.paused" ]; }
+alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+runner_alive() { alive "$run/pid"; }
+accepting() { [ -f "$run/accepting" ] && runner_alive; }
+# Send one message into the running Worker. Call with the run lock held.
+deliver() {
+  local f
+  f="$run/inflight/$(date +%s%N).md"
+  cp "$1" "$f"
+  jq -cRs '{type: "user", message: {role: "user", content: .}}' "$f" > "$run/in"
+  { echo "=== $(date -Is)"; cat "$f"; echo; } >> "$run/briefs.log"
+}
+interrupt() {
+  printf '{"type":"control_request","request_id":"%s","request":{"subtype":"interrupt"}}\n' "$(uuidgen)" > "$run/in"
+}
+
+# --- Deliver the brief, queue it, or become the task's runner --------------
 exec 8> "$run/lock"
 flock 8
-if [ -f "$run/project" ] && [ "$(cat "$run/project")" != "$project" ]; then
-  echo "task $task belongs to $(cat "$run/project"), not $project" >&2
-  exit 1
-fi
 echo "$project" > "$run/project"
 [ -f "$run/session-id" ] || uuidgen > "$run/session-id"
 sid="$(cat "$run/session-id")"
-[ -n "$brief" ] && cp "$brief" "$run/pending/$(date +%s%N).md"
-if [ -f "$run/pid" ] && kill -0 "$(cat "$run/pid")" 2>/dev/null; then
-  echo "task $task: Worker is busy (pid $(cat "$run/pid")); brief queued for its next round."
+
+if [ "$stop" = 1 ]; then
+  shopt -s nullglob; queued=("$run"/pending/*.md); shopt -u nullglob
+  for b in "${queued[@]}"; do
+    { echo "=== $(date -Is) withdrawn by bin/stop, never delivered"; cat "$b"; echo; } >> "$run/briefs.log"
+    rm -f "$b"
+  done
+  [ ${#queued[@]} -gt 0 ] && echo "task $task: withdrew ${#queued[@]} brief(s) that had not reached the Worker."
+  if accepting; then
+    interrupt
+    touch "$run/stopped"
+    record note "$task" "Worker interrupted (bin/stop)"
+    echo "task $task: Worker interrupted."
+  else
+    echo "task $task: no Worker is running."
+  fi
+  [ -n "$brief" ] || exit 0
+fi
+
+if [ -n "$brief" ]; then
+  if accepting && ! paused; then
+    deliver "$brief"
+    record dispatched "$task" "brief sent to the running Worker"
+    echo "task $task: brief sent to the running Worker; it reads it at its next step."
+    exit 0
+  fi
+  cp "$brief" "$run/pending/$(date +%s%N).md"
+fi
+if runner_alive; then
+  [ -n "$brief" ] && record dispatched "$task" "brief queued for the Worker"
+  echo "task $task: brief queued; the Worker's runner (pid $(cat "$run/pid")) sends it when the Worker starts."
   exit 0
 fi
+# Briefs a dead runner had sent but the Worker never confirmed reading.
+for b in "$run"/inflight/*.md; do [ -f "$b" ] && mv "$b" "$run/pending/"; done
 if [ -z "$(ls -A "$run/pending")" ]; then
   echo "task $task: nothing queued."
   exit 0
 fi
-if [ -f "$hub/.paused" ]; then
+if paused; then
   echo "paused" > "$run/status"
-  echo "task $task: the hub is paused; brief queued. After bin/resume, run: $0 $task $project -"
+  [ -n "$brief" ] && record dispatched "$task" "brief queued: the hub is paused"
+  echo "task $task: the hub is paused; brief queued. After bin/resume, run: bin/dispatch $task -"
   exit 0
 fi
 echo $$ > "$run/pid"
-rm -f "$run/ended"
+rm -f "$run/ended" "$run/accepting" "$run/stopped"
 date -Is > "$run/started"
+echo "queued" > "$run/status"
+record dispatched "$task" "Worker started"
 flock -u 8
 
-# --- Take a worker slot ---------------------------------------------------
-echo "queued" > "$run/status"
+# A Worker process left behind by a runner that died still holds the session.
+if alive "$run/worker-pid"; then
+  echo "task $task: waiting for the previous Worker process to end."
+  tail --pid="$(cat "$run/worker-pid")" -f /dev/null
+fi
+
+# --- Where the Worker works -------------------------------------------------
+top=""; wt=""; branch=""
+if top="$(git -C "$project" rev-parse --show-toplevel 2>/dev/null)" && git -C "$top" rev-parse -q --verify HEAD >/dev/null; then
+  wt="$top/.claude/worktrees/ccsa-$task"
+  branch="ccsa/$task"
+  if [ ! -e "$wt/.git" ]; then
+    git -C "$top" worktree prune
+    if git -C "$top" show-ref -q --verify "refs/heads/$branch"; then
+      git -C "$top" worktree add -q "$wt" "$branch"
+    else
+      git -C "$top" worktree add -q -b "$branch" "$wt"
+    fi
+  fi
+  cwd="$wt/$(git -C "$project" rev-parse --show-prefix)"
+  cwd="${cwd%/}"
+  record worktree "$task" "$wt" "$branch"
+else
+  top=""
+  cwd="$project"
+  # Tasks in a project without git share one working tree: one at a time.
+  exec 5> "$hub/.runs/.projects/$(printf '%s' "$project" | sha1sum | cut -c1-16)"
+  if ! flock -n 5; then
+    echo "task $task: another task's Worker is working in $project; waiting for it."
+    flock 5
+  fi
+fi
+echo "$cwd" > "$run/cwd"
+
+# --- Take a worker slot -----------------------------------------------------
 while :; do
   for i in $(seq 1 "$max_workers"); do
     exec 9> "$hub/.runs/.slots/$i"
@@ -90,66 +201,170 @@ while :; do
   sleep 10
 done
 
-# The Workers' standing rules, minus the leading comment, with the task id.
-rules="$(sed '/^<!--/,/^-->/d' "$hub/templates/worker-rules.md")"
+# The Workers' standing rules, without the leading comment, with this task's
+# details. The section on worktrees applies only to git projects.
+rules="$(sed '1,/^-->$/d' "$hub/templates/worker-rules.md")"
+if [ -n "$top" ]; then
+  rules="$(printf '%s\n' "$rules" | sed '/^<!-- \/\{0,1\}git -->$/d')"
+else
+  rules="$(printf '%s\n' "$rules" | sed '/^<!-- git -->$/,/^<!-- \/git -->$/d')"
+fi
 rules="${rules//\{task-id\}/$task}"
+rules="${rules//\{worktree\}/$wt}"
+rules="${rules//\{branch\}/$branch}"
+rules="${rules//\{main\}/$top}"
 
 transcript_exists() { ls "$HOME"/.claude/projects/*/"$sid".jsonl >/dev/null 2>&1; }
-transient() {
-  grep -qiE '\b(408|429|5[0-9]{2})\b|overloaded|rate.?limit|timed? ?out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network|socket hang up' \
-    "$run/stderr.log" "$run/result.json" 2>/dev/null
+transient_log() {
+  grep -qiE '\b(408|429|5[0-9]{2})\b|overloaded|rate.?limit|timed? ?out|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network|socket hang up' "$run/stderr.log" 2>/dev/null
+}
+msg="$(mktemp)"
+note="$(mktemp)"
+trap 'rm -f "$msg" "$note"' EXIT
+echo "Your previous turn was cut off by a transient error. Check what you already did, including files, git history and anything already sent, before repeating any action. Then continue the task." > "$note"
+
+# Close the Worker's input once it has read every brief sent to it, so its
+# process ends. Call with the run lock held.
+close_if_done() {
+  if [ -z "$(ls -A "$run/inflight")" ]; then
+    rm -f "$run/accepting"
+    exec 7>&-
+  fi
 }
 
-rounds=0
-code=0
-while :; do
-  # Collect every queued brief into one round, in arrival order.
+# A turn has ended: retry a transient failure, or record the Worker's report.
+on_result() {
+  local line="$1" text reason status
+  printf '%s\n' "$line" > "$run/result.json"
+  text="$(jq -r '.result // ""' <<<"$line")"
+  reason="$(jq -r '.terminal_reason // ""' <<<"$line")"
+  if [ "$reason" = api_error ] && [ "$attempt" -lt "$retries" ] \
+     && jq -e '(.api_error_status // 500) | . == 408 or . == 429 or . >= 500' <<<"$line" >/dev/null; then
+    attempt=$((attempt + 1))
+    echo "retrying $attempt" > "$run/status"
+    record note "$task" "turn failed with a transient error ($text); retry $attempt of $retries"
+    sleep $((30 * 2 ** (attempt - 1)))
+    flock 8
+    if [ -f "$run/stopped" ]; then
+      rm -f "$run/stopped"
+      close_if_done
+    else
+      deliver "$note"
+    fi
+    flock -u 8
+    echo "running" > "$run/status"
+    return
+  fi
+  attempt=0
+  case "$reason" in
+    aborted*)
+      record note "$task" "the Worker's turn ended: interrupted"
+      printf '\n--- task %s: the Worker'"'"'s turn was interrupted.\n' "$task" ;;
+    *)
+      # A turn that failed for good carries no report of the Worker's own.
+      if jq -e '.is_error == true' <<<"$line" >/dev/null; then
+        text="$(printf 'Status: failed\nResult: the turn failed: %s\nQuestion: none' "$text")"
+      fi
+      printf '%s\n' "$text" > "$msg"
+      status="$("$hub/bin/task" report "$task" "$msg" || echo "not recorded")"
+      printf '\n--- task %s: Worker report (task status: %s)\n%s\n' "$task" "$status" "$text" ;;
+  esac
   flock 8
-  if [ -f "$hub/.paused" ] && [ -n "$(ls -A "$run/pending")" ]; then
+  rm -f "$run/stopped"
+  close_if_done
+  flock -u 8
+}
+
+code=0
+attempt=0
+restart=0
+while :; do
+  # Collect every queued brief into the Worker's first message, in arrival order.
+  flock 8
+  if paused && [ -n "$(ls -A "$run/pending")" ]; then
     echo "paused" > "$run/status"
     rm -f "$run/pid"
     flock -u 8
-    echo "task $task: the hub was paused; queued briefs wait. After bin/resume, run: $0 $task $project -"
+    echo "task $task: the hub was paused; queued briefs wait. After bin/resume, run: bin/dispatch $task -"
     exit 0
   fi
-  shopt -s nullglob
-  briefs=("$run"/pending/*.md)
-  shopt -u nullglob
-  if [ ${#briefs[@]} -eq 0 ]; then
+  shopt -s nullglob; briefs=("$run"/pending/*.md); shopt -u nullglob
+  if [ ${#briefs[@]} -eq 0 ] && [ "$restart" = 0 ]; then
     echo "exited $code" > "$run/status"
     date -Is > "$run/ended"
     rm -f "$run/pid"
     flock -u 8
     break
   fi
-  prompt=""
-  for b in "${briefs[@]}"; do
-    prompt+="$(cat "$b")"$'\n\n'
-    { echo "=== $(date -Is)"; cat "$b"; echo; } >> "$run/briefs.log"
-    rm -f "$b"
-  done
-  flock -u 8
-  rounds=$((rounds + 1))
+  : > "$msg"
+  if [ "$restart" = 1 ]; then cat "$note" >> "$msg"; echo >> "$msg"; fi
+  for b in "${briefs[@]}"; do cat "$b" >> "$msg"; printf '\n\n' >> "$msg"; rm -f "$b"; done
+  restart=0
 
-  attempt=0
-  while :; do
-    if transcript_exists; then session_args=(--resume "$sid"); else session_args=(--session-id "$sid"); fi
-    echo "running" > "$run/status"
-    set +e
-    (cd "$project" && claude -p "$prompt" "${session_args[@]}" --append-system-prompt "$rules" --output-format json "${extra[@]}" \
-      < /dev/null > "$run/result.json" 2> "$run/stderr.log")
-    code=$?
-    set -e
-    [ "$code" -eq 0 ] && break
-    if [ "$attempt" -ge "$retries" ] || ! transient; then break; fi
-    attempt=$((attempt + 1))
-    echo "retrying $attempt" > "$run/status"
-    sleep $((30 * 2 ** (attempt - 1)))
-    if transcript_exists; then
-      prompt="Your previous turn was cut off by a transient error. Check what you already did, including files, git history and anything already sent, before repeating any action. Then continue the task."
-    fi
+  if transcript_exists; then session_args=(--resume "$sid"); else session_args=(--session-id "$sid"); fi
+  exec 7<> "$run/in"
+  exec 6< <(
+    exec 7>&- 8>&-
+    cd "$cwd" && claude -p --input-format stream-json --output-format stream-json --verbose \
+      --replay-user-messages "${session_args[@]}" --append-system-prompt "$rules" "${extra[@]}" \
+      < "$run/in" 2> "$run/stderr.log"
+    echo "{\"type\":\"ccsa-exit\",\"code\":$?}"
+  )
+  echo $! > "$run/worker-pid"
+  deliver "$msg"
+  touch "$run/accepting"
+  echo "running" > "$run/status"
+  flock -u 8
+
+  closed=0
+  while IFS= read -r line <&6; do
+    case "$line" in
+      '{"type":"ccsa-exit"'*)
+        code="$(jq -r .code <<<"$line")"
+        break ;;
+      '{"type":"user"'*'"isReplay":true'*)
+        # The Worker has read the oldest brief sent to it.
+        flock 8
+        oldest="$(ls "$run/inflight" | head -1)"
+        [ -n "$oldest" ] && rm -f "$run/inflight/$oldest"
+        flock -u 8 ;;
+      *'"type":"result"'*)
+        [ "$(jq -r .type <<<"$line" 2>/dev/null)" = result ] || continue
+        on_result "$line"
+        [ -f "$run/accepting" ] || closed=1 ;;
+    esac
   done
+  exec 6<&-
+
+  # The Worker's process has ended. If it ended on its own, put briefs it never
+  # read back in the queue, and start it again after a transient failure.
+  flock 8
+  rm -f "$run/accepting"
+  exec 7>&-
+  unread=0
+  for b in "$run"/inflight/*.md; do [ -f "$b" ] && { mv "$b" "$run/pending/"; unread=1; }; done
+  flock -u 8
+  if [ "$closed" = 0 ] && [ "$code" -ne 0 ]; then
+    if [ "$attempt" -lt "$retries" ] && transient_log && { [ "$unread" = 1 ] || transcript_exists; }; then
+      attempt=$((attempt + 1))
+      echo "retrying $attempt" > "$run/status"
+      record note "$task" "Worker exited with code $code after a transient error; retry $attempt of $retries"
+      sleep $((30 * 2 ** (attempt - 1)))
+      transcript_exists && restart=1
+      continue
+    fi
+    : > "$msg"
+    record report "$task" "$msg"
+    record note "$task" "Worker exited with code $code: $(tail -c 300 "$run/stderr.log" | tr '\n' ' ')"
+    flock 8
+    echo "exited $code" > "$run/status"; date -Is > "$run/ended"; rm -f "$run/pid"
+    flock -u 8
+    [ "$unread" = 1 ] && echo "task $task: briefs the Worker never read stay queued in $run/pending/."
+    echo "task $task: Worker exited with code $code; see $run/stderr.log."
+    exit "$code"
+  fi
 done
 
-echo "task $task: Worker finished $rounds round(s), last exit code $code; session $sid; result in $run/result.json"
+[ -z "$top" ] || "$hub/bin/task" cleanup "$task" || true
+echo "task $task: Worker finished (exit code $code); session $sid; task status: $("$hub/bin/task" get "$task" status || true)."
 exit "$code"
