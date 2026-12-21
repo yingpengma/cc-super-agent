@@ -20,6 +20,8 @@ const STRINGS = {
     groupOpen: 'In flight',
     collapse: 'Collapse the sidebar',
     expand: 'Expand the sidebar',
+    showGroup: 'Show the work group',
+    hideGroup: 'Hide the work group',
     group: 'Work group',
     groupSub: (w, m) => `Router and ${w} Worker${w === 1 ? '' : 's'} · ${m} messages`,
     all: 'All',
@@ -92,6 +94,8 @@ const STRINGS = {
     groupOpen: '进行中',
     collapse: '收起侧边栏',
     expand: '展开侧边栏',
+    showGroup: '显示工作群',
+    hideGroup: '收起工作群',
     group: '工作群',
     groupSub: (w, m) => `Router 与 ${w} 个 Worker · ${m} 条消息`,
     all: '全部',
@@ -479,6 +483,7 @@ function selectTask(id) {
   renderSide();
   renderFeed(true);
   if (window.matchMedia('(max-width: 1000px)').matches) showPane('group');
+  else if (id) setGroupOpen(true);
 }
 
 function renderSide() {
@@ -551,6 +556,19 @@ $('side-toggle').addEventListener('click', () => setCollapsed(!$('app').classLis
   const saved = localStorage.getItem('ccsa-side');
   setCollapsed(saved ? saved === 'collapsed' : window.innerWidth < 1280);
 }
+
+// The work group is a side panel on the right of the Router's conversation.
+function setGroupOpen(on) {
+  $('app').classList.toggle('group-closed', !on);
+  const b = $('group-toggle');
+  b.setAttribute('aria-expanded', String(on));
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? T.hideGroup : T.showGroup;
+  b.setAttribute('aria-label', b.title);
+  localStorage.setItem('ccsa-group', on ? 'open' : 'closed');
+}
+$('group-toggle').addEventListener('click', () => setGroupOpen($('app').classList.contains('group-closed')));
+setGroupOpen(localStorage.getItem('ccsa-group') !== 'closed');
 
 function renderChips() {
   const tasks = allTasks();

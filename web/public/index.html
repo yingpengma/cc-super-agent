@@ -21,6 +21,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM12 8v4M12 16h.01" /></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></symbol>
+    <symbol id="i-panel-r" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M15 3v18" /></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0" /></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></symbol>
@@ -69,7 +70,7 @@
     <ul class="rail" id="rail"></ul>
   </aside>
 
-  <section class="pane group-pane" aria-labelledby="group-title">
+  <section class="pane group-pane" id="group-pane" aria-labelledby="group-title">
     <header class="top">
       <div class="title">
         <h1 id="group-title" data-i18n="group"></h1>
@@ -95,6 +96,7 @@
         <button role="tab" class="seg-item" data-view="chat" aria-selected="true"><svg><use href="#i-chat"/></svg><span data-i18n="chat"></span></button>
         <button role="tab" class="seg-item" data-view="term" aria-selected="false"><svg><use href="#i-term"/></svg><span data-i18n="terminal"></span></button>
       </div>
+      <button id="group-toggle" class="icon-btn group-toggle" aria-controls="group-pane"><svg><use href="#i-panel-r"/></svg></button>
     </header>
 
     <div class="view" id="view-chat">
