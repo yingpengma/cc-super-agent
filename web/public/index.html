@@ -3,21 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f6f5f1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
 <title>Super-agent</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<!-- Source Serif 4 for the Router's replies; falls back to Georgia offline. -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<!-- Self-hosted Noto Serif SC (titles) and Noto Sans SC (everything else); no CDN. -->
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 <svg class="sprite" width="0" height="0" aria-hidden="true">
   <defs>
-    <symbol id="i-send" viewBox="0 0 24 24"><path d="M3.7 3.3 21 12 3.7 20.7 6 12 3.7 3.3ZM6 12h8" /></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></symbol>
     <symbol id="i-term" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8" /></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></symbol>
@@ -39,8 +37,10 @@
     <img src="icon.svg" alt="" width="44" height="44">
     <h1 data-i18n="loginTitle"></h1>
     <p data-i18n="loginHelp"></p>
-    <label for="login-token" data-i18n="loginLabel"></label>
-    <input id="login-token" type="password" autocomplete="off" spellcheck="false" required>
+    <div class="field">
+      <input id="login-token" type="password" autocomplete="off" spellcheck="false" required>
+      <label for="login-token" data-i18n="loginLabel"></label>
+    </div>
     <p id="login-error" class="error" hidden data-i18n="loginWrong"></p>
     <button type="submit" class="btn primary" data-i18n="loginButton"></button>
   </form>
