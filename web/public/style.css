@@ -3,7 +3,7 @@
  * Why it reads as calm, and what this sheet copies:
  *  - one conversation in the middle, a quiet sidebar beside it
  *  - three type sizes only (15 content, 14 interface, 13 meta), readable greys
- *  - compact lines inside a message, generous space between messages
+ *  - one turn is one block: tight inside, a clear gap before the next prompt
  *  - no avatars, no cards; prompts are grey bubbles, replies plain text
  *  - selection is a rounded grey block; hairlines instead of boxes
  * Values are recorded in web/DESIGN.md.
@@ -63,7 +63,6 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .dot.go { background: var(--fg); }
 .dot.wait { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fg); }
 .dot.stop { background: var(--red); }
-.dot.done { background: transparent; box-shadow: inset 0 0 0 1.5px var(--idle); }
 .dot.pulse { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
 
@@ -111,15 +110,8 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .side-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 10px 0 20px; flex: none; }
 .side-title { font-size: 15px; white-space: nowrap; }
 .side-full { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-/* Tasks / Workers: a short nav list with icons, like the top of Claude Code's sidebar */
-.side-nav { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px 12px; }
-.nav-item { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px; border-radius: 8px; font-size: 15px; color: var(--fg); text-align: left; transition: background-color .12s var(--out); }
-.nav-item svg { color: var(--fg-2); }
-.nav-item .count { margin-left: auto; }
-.nav-item:hover { background: var(--hover); }
-.nav-item[aria-selected="true"] { background: var(--selected); }
 .side-list { flex: 1; overflow-y: auto; }
-.list { list-style: none; margin: 0; padding: 0 8px 16px; }
+.list { list-style: none; margin: 0; padding: 4px 8px 16px; }
 .list .row { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; text-align: left; padding: 6px 12px; min-height: 34px; border-radius: 8px; transition: background-color .12s var(--out); }
 .list .row > div { min-width: 0; }
 .list button.row:hover { background: var(--hover); }
@@ -127,11 +119,17 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .row .name { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 1.45; min-width: 0; }
 .row .name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .sub { font-size: 13px; color: var(--muted); margin-top: 1px; padding-left: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a question or a Watchdog finding is content, not metadata: up to three lines */
+.row .sub.asks { color: var(--fg); }
+.row .sub.asks, .row .sub.warn { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .row .sub.warn { color: var(--red); }
 .row .meta { font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
-.list .past .name { color: var(--fg-2); }
-.list .group { font-size: 13px; color: var(--muted); padding: 16px 12px 6px; }
-.list .group:first-child { padding-top: 4px; }
+.list .open .row { align-items: start; padding: 8px 12px; }
+.list .open .meta { line-height: 20px; }
+.list li + li.open { margin-top: 2px; }
+.list .past .name { color: var(--muted); }
+.list .past .row:hover .name, .list .past .row[aria-current="true"] .name { color: var(--fg); }
+.list .group { font-size: 13px; color: var(--faint); padding: 20px 12px 6px; }
 .list .none { color: var(--muted); font-size: 13px; padding: 2px 12px 12px; margin: 0; line-height: 1.6; white-space: pre-line; }
 
 .rail { display: none; list-style: none; margin: 0; padding: 4px 0; flex-direction: column; align-items: center; gap: 2px; overflow-y: auto; }
@@ -148,7 +146,13 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 .view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .chat-scroll { flex: 1; overflow-y: auto; outline: none; }
-.chat-inner { max-width: 960px; margin: 0 auto; padding: 32px 48px 32px; display: flex; flex-direction: column; gap: 36px; }
+.chat-inner { max-width: 960px; margin: 0 auto; padding: 32px 48px 32px; display: flex; flex-direction: column; }
+/* Rhythm. A turn is a prompt and everything that answers it: 16px between its
+   parts, 28px under the prompt, 60px before the next turn. */
+.chat-inner > * + * { margin-top: 16px; }
+.chat-inner > .msg.user + * { margin-top: 28px; }
+.chat-inner > * + .msg.user, .chat-inner > * + .wakes { margin-top: 60px; }
+.chat-inner > .msg.user + .msg.user { margin-top: 8px; }
 
 .msg { overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(80%, 560px); display: flex; flex-direction: column; align-items: flex-end; }
@@ -181,13 +185,11 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .prose th, .prose td { border-bottom: 1px solid var(--line); padding: 8px 16px 8px 0; text-align: left; vertical-align: top; }
 .prose th { font-weight: 500; color: var(--muted); }
 
-/* tool activity and notices: readable grey, not tiny */
-.line { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); padding: 1px 0; margin: -14px 0; }
-/* in the conversation a dot shows only for "working" and for errors */
-.line .dot:not(.pulse):not(.stop) { display: none; }
+/* tool activity: one readable grey line that says what was done */
+.line { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
 .activity summary { cursor: pointer; list-style: none; width: fit-content; }
 /* a small chevron says "this opens" */
-.activity summary::after { content: ""; width: 6px; height: 6px; margin-left: -2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); opacity: .7; transition: transform .15s var(--out); }
+.activity summary::after { content: ""; width: 6px; height: 6px; margin-left: -2px; flex: none; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); opacity: .7; transition: transform .15s var(--out); }
 .activity[open] summary::after { transform: rotate(45deg); }
 .activity summary::-webkit-details-marker { display: none; }
 .activity summary:hover { color: var(--fg); }
@@ -195,8 +197,12 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .activity li { font-size: 13px; color: var(--muted); display: flex; gap: 8px; min-width: 0; }
 .activity li b { font-weight: 500; color: var(--fg-2); flex: none; }
 .activity li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.activity { margin: -14px 0; }
-.activity > .line { margin: 0; }
+.activity li i { display: none; font-style: normal; color: var(--red); flex: none; }
+.activity li.failed i { display: inline; }
+/* an error that stopped the Router: said by Claude Code, not by the Router */
+.error-line { align-items: baseline; }
+.error-line .dot { transform: translateY(-2px); }
+.error-line .prose { font-size: 14px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 
 .empty { margin: 22vh auto 0; text-align: center; max-width: 420px; }
 .empty h2 { font-size: 22px; font-weight: 400; margin: 0 0 10px; }
@@ -214,20 +220,18 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .composer.has-text .send:hover:not(:disabled) { background: #3b3b39; }
 .dock-meta { display: flex; align-items: center; gap: 16px; height: 36px; padding: 0 18px; }
 .hint { font-size: 13px; color: var(--muted); }
+/* Router down: the composer itself says so and offers the one useful action */
+.router-down .composer { background: var(--side); }
+.router-down .composer textarea::placeholder { color: var(--muted); }
+#start-router { height: 32px; font-size: 13px; }
+.router-down .main:has(#view-term[hidden]) #router-status { display: none; }
 
 /* permission / status card above the composer */
 .card { border: 1px solid var(--border); background: var(--bg); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; display: grid; gap: 12px; }
 .card-title { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 14px; font-weight: 500; }
 .card-title svg { color: var(--muted); }
 .card-title .sub { color: var(--muted); font-weight: 400; display: block; font-size: 14px; margin-top: 2px; }
-/* Router down: one slim row, not a tall card */
-.card.down { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 14px; }
-.card.down .card-title { flex: 1; min-width: 0; align-items: center; }
-.card.down .card-title > span { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
-.card.down .card-title .sub { display: inline; margin: 0; }
-.card.down .btn { height: 30px; }
 .card.alerting { border-color: var(--border-strong); }
-.card.down .card-title svg { color: var(--red); }
 .card details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .card details summary:hover { color: var(--fg); }
 .card .screen { margin-top: 8px; max-height: 180px; }
@@ -281,6 +285,7 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   .side { border: 0; }
   .top { padding: 0 12px 0 16px; border-top: 1px solid var(--line); }
   .chat-inner { padding: 24px 16px 16px; }
+  .chat-inner > * + .msg.user, .chat-inner > * + .wakes { margin-top: 44px; }
   .dock { padding: 0 12px 8px; }
   .dock-meta { display: none; }
   .term-wrap { padding: 12px; }

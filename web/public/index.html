@@ -21,10 +21,7 @@
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM12 8v4M12 16h.01" /></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
     <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></symbol>
-    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
-    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0" /></symbol>
-    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8" /></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01" /></symbol>
   </defs>
 </svg>
@@ -45,24 +42,19 @@
 
 <div id="app" class="app show-chat" hidden>
   <nav class="switch seg" role="tablist">
-    <button role="tab" class="seg-item" data-pane="side" aria-selected="false"><svg><use href="#i-panel"/></svg><span data-i18n="inFlight"></span></button>
+    <button role="tab" class="seg-item" data-pane="side" aria-selected="false"><svg><use href="#i-panel"/></svg><span data-i18n="tasks"></span><span id="switch-dot"></span></button>
     <button role="tab" class="seg-item" data-pane="chat" aria-selected="true"><svg><use href="#i-chat"/></svg><span>Router</span></button>
   </nav>
 
   <aside class="pane side" id="side" aria-labelledby="side-title">
     <div class="side-head">
-      <span class="side-title" id="side-title" data-i18n="work"></span>
+      <span class="side-title" id="side-title" data-i18n="tasks"></span>
       <button id="side-toggle" class="icon-btn" aria-controls="side" aria-expanded="true"><svg><use href="#i-panel"/></svg></button>
     </div>
     <div class="side-full">
-      <div class="side-nav" role="tablist">
-        <button role="tab" class="nav-item" data-side-tab="tasks" aria-selected="true"><svg><use href="#i-list"/></svg><span data-i18n="inFlight"></span><span class="count" id="count-tasks"></span></button>
-        <button role="tab" class="nav-item" data-side-tab="runs" aria-selected="false"><svg><use href="#i-users"/></svg><span data-i18n="workers"></span><span class="count" id="count-runs"></span></button>
-      </div>
       <div id="alerts"></div>
       <div class="side-list">
-        <ul class="list" id="tasks" role="tabpanel"></ul>
-        <ul class="list" id="runs" role="tabpanel" hidden></ul>
+        <ul class="list" id="tasks"></ul>
       </div>
     </div>
     <ul class="rail" id="rail"></ul>
@@ -92,9 +84,10 @@
           <textarea id="input" rows="1" data-i18n-placeholder="inputPlaceholder"></textarea>
           <div class="composer-foot">
             <button type="submit" id="send" class="send" data-i18n-label="send"><svg><use href="#i-send"/></svg></button>
+            <button type="button" id="start-router" class="btn primary" data-i18n="startRouter" hidden></button>
           </div>
         </form>
-        <div class="dock-meta"><span class="hint" data-i18n="hint"></span></div>
+        <div class="dock-meta"><span class="hint" id="hint"></span></div>
       </div>
     </div>
 

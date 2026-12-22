@@ -82,6 +82,17 @@ function toolSummary(name, input = {}) {
   return String(pick).split('\n')[0].slice(0, 160);
 }
 
+// What a tool call amounts to, so the page can say "edited 2 files, ran 3
+// commands" rather than count steps. `key` lets it count each file once.
+const KINDS = {
+  Edit: 'edit', Write: 'edit', NotebookEdit: 'edit', Read: 'read', Grep: 'search', Glob: 'search',
+  Bash: 'run', WebSearch: 'web', WebFetch: 'web', SendMessage: 'message', SendToProject: 'message',
+};
+function toolKind(name, input = {}) {
+  if (name === 'Bash' && /(^|[\s;&|/])bin\/dispatch\s+\d/.test(input.command || '')) return 'dispatch';
+  return KINDS[name] || 'other';
+}
+
 function textOf(content) {
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) return content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
@@ -96,7 +107,10 @@ function itemsFrom(o) {
   if (o.type === 'user') {
     const kind = o.origin && typeof o.origin === 'object' ? o.origin.kind : undefined;
     const content = o.message && o.message.content;
-    if (Array.isArray(content) && content.some((b) => b.type === 'tool_result')) return out;
+    if (Array.isArray(content) && content.some((b) => b.type === 'tool_result')) {
+      for (const b of content) if (b.type === 'tool_result' && b.is_error) out.push({ id: `${o.uuid}:${b.tool_use_id}`, role: 'failure', ts, tool: b.tool_use_id });
+      return out;
+    }
     const text = textOf(content).trim();
     if (!text) return out;
     if (kind === 'task-notification' || text.startsWith('<task-notification>')) {
@@ -109,9 +123,11 @@ function itemsFrom(o) {
     }
   } else if (o.type === 'assistant') {
     const blocks = (o.message && o.message.content) || [];
+    // Claude Code writes API errors as if the Router had said them.
+    if (o.isApiErrorMessage) return [{ id: o.uuid, role: 'error', ts, text: textOf(blocks).trim() }];
     blocks.forEach((b, i) => {
       if (b.type === 'text' && b.text.trim()) out.push({ id: `${o.uuid}:${i}`, role: 'assistant', ts, text: b.text });
-      else if (b.type === 'tool_use') out.push({ id: `${o.uuid}:${i}`, role: 'tool', ts, name: b.name, text: toolSummary(b.name, b.input) });
+      else if (b.type === 'tool_use') out.push({ id: `${o.uuid}:${i}`, role: 'tool', ts, tool: b.id, name: b.name, kind: toolKind(b.name, b.input), key: (b.input && (b.input.file_path || b.input.notebook_path)) || b.id, text: toolSummary(b.name, b.input) });
     });
   }
   return out;

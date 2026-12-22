@@ -8,7 +8,6 @@ const STRINGS = {
     loginLabel: 'Access token',
     loginWrong: 'That token was not accepted. Copy it again from .webui/token.',
     loginButton: 'Sign in',
-    work: 'Work',
     close: 'Close',
     chat: 'Chat',
     terminal: 'Terminal',
@@ -16,15 +15,12 @@ const STRINGS = {
     inputPlaceholder: 'Tell the Router what you need…',
     send: 'Send',
     hint: 'Enter to send · Shift+Enter for a new line · the terminal shares this conversation',
-    inFlight: 'Tasks',
-    groupOpen: 'In flight',
+    tasks: 'Tasks',
     collapse: 'Collapse the sidebar',
     expand: 'Expand the sidebar',
     groupEnded: 'Ended',
-    workers: 'Workers',
     terminalNote: 'What the Router’s terminal shows right now. Use the keys below to answer a prompt.',
-    noTasks: 'Nothing in flight.\nNew work appears here once the Router takes it on.',
-    noRuns: 'No Worker has run yet.',
+    noTasks: 'No tasks yet.\nNew work appears here once the Router takes it on.',
     emptyTitle: 'Talk to one agent',
     emptyBody: 'Describe the work in your own words. The Router hands it to a Worker in the right project and tells you when there is a result or a decision for you.',
     online: 'Online',
@@ -32,13 +28,27 @@ const STRINGS = {
     asking: 'Waiting for your answer',
     down: 'Not running',
     thinking: 'The Router is working on it…',
-    stepOne: 'Took 1 step',
-    steps: (n) => `Took ${n} steps`,
+    did: {
+      dispatch: (n) => `briefed a Worker${n === 1 ? '' : ` ${n} times`}`,
+      edit: (n) => `edited ${n} file${n === 1 ? '' : 's'}`,
+      read: (n) => `read ${n} file${n === 1 ? '' : 's'}`,
+      search: (n) => `searched ${n === 1 ? 'once' : `${n} times`}`,
+      run: (n) => `ran ${n} command${n === 1 ? '' : 's'}`,
+      web: (n) => `looked up the web ${n === 1 ? 'once' : `${n} times`}`,
+      message: (n) => `sent ${n} message${n === 1 ? '' : 's'}`,
+      other: (n) => `took ${n} other step${n === 1 ? '' : 's'}`,
+      notice: (n) => `${n} background notice${n === 1 ? '' : 's'}`,
+      failed: (n) => `${n} failed`,
+      unfinished: (n) => `${n} background job${n === 1 ? '' : 's'} did not finish`,
+      join: ', ',
+    },
+    notice: 'Notice',
+    failed: 'failed',
     askTitle: 'Permission required',
     askBody: 'The Router is asking in its terminal.',
     showPrompt: 'Show the prompt',
-    downTitle: 'The Router is not running',
-    downBody: 'Messages cannot be delivered until it starts.',
+    downInput: 'The Router is not running',
+    downDraft: 'Start the Router to send this.',
     startRouter: 'Start the Router',
     starting: 'Starting…',
     pause: 'Pause all work',
@@ -60,7 +70,6 @@ const STRINGS = {
     loginLabel: '访问口令',
     loginWrong: '口令不对。请从 .webui/token 重新复制。',
     loginButton: '登录',
-    work: '工作',
     close: '关闭',
     chat: '聊天',
     terminal: '终端',
@@ -68,15 +77,12 @@ const STRINGS = {
     inputPlaceholder: '告诉 Router 你要做什么…',
     send: '发送',
     hint: 'Enter 发送 · Shift+Enter 换行 · 终端和网页是同一个对话',
-    inFlight: '任务',
-    groupOpen: '进行中',
+    tasks: '任务',
     collapse: '收起侧边栏',
     expand: '展开侧边栏',
     groupEnded: '已结束',
-    workers: 'Worker',
     terminalNote: 'Router 终端此刻的画面。需要回答提示时，用下面的按键。',
-    noTasks: '现在没有进行中的工作。\nRouter 接下新活后会出现在这里。',
-    noRuns: '还没有 Worker 运行过。',
+    noTasks: '还没有任务。\nRouter 接下新活后会出现在这里。',
     emptyTitle: '只跟一个助手说话',
     emptyBody: '用你自己的话描述要做的事。Router 会交给对应项目里的 Worker 去做，有结果或需要你决定时再告诉你。',
     online: '在线',
@@ -84,13 +90,27 @@ const STRINGS = {
     asking: '在等你回答',
     down: '没在运行',
     thinking: 'Router 正在处理…',
-    stepOne: '做了 1 步操作',
-    steps: (n) => `做了 ${n} 步操作`,
+    did: {
+      dispatch: (n) => (n === 1 ? '把活派给了 Worker' : `给 Worker 派了 ${n} 次活`),
+      edit: (n) => `改了 ${n} 个文件`,
+      read: (n) => `读了 ${n} 个文件`,
+      search: (n) => `搜了 ${n} 次`,
+      run: (n) => `跑了 ${n} 条命令`,
+      web: (n) => `上网查了 ${n} 次`,
+      message: (n) => `发了 ${n} 条消息`,
+      other: (n) => `做了 ${n} 步其他操作`,
+      notice: (n) => `收到 ${n} 条后台通知`,
+      failed: (n) => `${n} 步没成功`,
+      unfinished: (n) => `${n} 个后台任务没跑完`,
+      join: '，',
+    },
+    notice: '通知',
+    failed: '没成功',
     askTitle: '需要你的许可',
     askBody: 'Router 在终端里提问。',
     showPrompt: '查看原始提示',
-    downTitle: 'Router 没在运行',
-    downBody: '启动之前，消息发不出去。',
+    downInput: 'Router 没在运行',
+    downDraft: '启动 Router 后才能发送',
     startRouter: '启动 Router',
     starting: '正在启动…',
     pause: '暂停所有工作',
@@ -252,21 +272,51 @@ $('login-form').addEventListener('submit', (e) => {
 const messages = $('messages');
 const scroller = $('chat-scroll');
 let lastSeq = 0;
-let group = null; // current run of tool steps
+let group = null; // current run of tool steps and background notices
 let pendingEls = [];
 
 function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120; }
 function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
 
+// "edited 2 files, ran 3 commands, 1 failed": what the steps amount to.
+function describeSteps(steps) {
+  const seen = {};
+  let failed = 0, unfinished = 0;
+  for (const li of steps) {
+    (seen[li.dataset.kind] ||= new Set()).add(li.dataset.key);
+    if (!li.classList.contains('failed')) continue;
+    if (li.dataset.kind === 'notice') unfinished++; else failed++;
+  }
+  const parts = Object.keys(T.did).filter((k) => seen[k] && k !== 'notice').map((k) => T.did[k](seen[k].size));
+  if (failed) parts.push(T.did.failed(failed));
+  if (unfinished) parts.push(T.did.unfinished(unfinished));
+  if (!parts.length && seen.notice) parts.push(T.did.notice(seen.notice.size));
+  const text = parts.join(T.did.join);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+function relabel(g) { g.querySelector('summary span').textContent = describeSteps(g.querySelectorAll('li')); }
+
+function addStep({ kind, key, name, text, tool, failed }) {
+  if (!group) {
+    // A notice with no prompt before it wakes the Router: a turn of its own.
+    const prev = messages.lastElementChild;
+    const wakes = kind === 'notice' && prev && !prev.matches('.msg.user');
+    group = h('details', { class: `activity${wakes ? ' wakes' : ''}` }, h('summary', { class: 'line' }, h('span')), h('ol'));
+    messages.append(group);
+  }
+  group.querySelector('ol').append(h('li', { class: failed ? 'failed' : '', 'data-kind': kind, 'data-key': key, 'data-tool': tool },
+    h('b', {}, name), h('span', { title: text }, text), h('i', {}, T.failed)));
+  relabel(group);
+}
+
 function renderItem(it) {
-  if (it.role === 'tool') {
-    if (!group) {
-      group = h('details', { class: 'activity' }, h('summary', { class: 'line' }, dot(), h('span')), h('ol'));
-      messages.append(group);
-    }
-    group.querySelector('ol').append(h('li', {}, h('b', {}, it.name), h('span', { title: it.text }, it.text)));
-    const n = group.querySelectorAll('li').length;
-    group.querySelector('summary span:last-child').textContent = n === 1 ? T.stepOne : T.steps(n);
+  if (it.role === 'tool') return addStep(it);
+  if (it.role === 'event') {
+    return addStep({ kind: 'notice', key: it.id, name: T.notice, text: it.text, failed: it.status && it.status !== 'completed' });
+  }
+  if (it.role === 'failure') {
+    const li = messages.querySelector(`li[data-tool="${CSS.escape(it.tool)}"]`);
+    if (li) { li.classList.add('failed'); relabel(li.closest('.activity')); }
     return;
   }
   group = null;
@@ -279,9 +329,9 @@ function renderItem(it) {
     const el = h('div', { class: 'msg prose' });
     el.innerHTML = markdown(it.text);
     messages.append(el);
-  } else if (it.role === 'event') {
-    const bad = it.status && it.status !== 'completed';
-    messages.append(h('div', { class: 'line' }, dot(bad ? 'wait' : 'go'), h('span', {}, it.text)));
+  } else if (it.role === 'error') {
+    messages.append(h('div', { class: 'line error-line' }, dot('stop'), h('div', { class: 'prose' })));
+    messages.lastElementChild.lastElementChild.innerHTML = markdown(it.text);
   }
 }
 
@@ -291,6 +341,7 @@ function emptyState() {
 
 function addItems(items, { initial } = {}) {
   const stick = initial || nearBottom();
+  thinkingEl?.remove();
   for (const it of items) {
     if (it.seq <= lastSeq) continue;
     messages.querySelector('.empty')?.remove();
@@ -357,6 +408,7 @@ function promptButtons(screen) {
 
 function renderState(s) {
   current = s;
+  const stick = nearBottom();
   const r = s.router;
   routerState = r.state;
 
@@ -364,18 +416,21 @@ function renderState(s) {
   const label = { idle: T.online, working: T.working, asking: T.asking, down: T.down }[r.state];
   const d = { idle: 'go', working: 'go pulse', asking: 'wait pulse', down: 'stop' }[r.state];
   $('router-status').replaceChildren(dot(d), h('span', {}, label));
-  $('send').disabled = r.state === 'down';
+  const down = r.state === 'down';
+  $('app').classList.toggle('router-down', down);
+  $('send').disabled = down;
+  $('send').hidden = down;
+  const sb = $('start-router');
+  if (!down) startingUntil = 0;
+  sb.hidden = !down;
+  sb.disabled = Date.now() < startingUntil;
+  sb.textContent = sb.disabled ? T.starting : T.startRouter;
+  input.placeholder = down ? T.downInput : T.inputPlaceholder;
+  updateHint();
 
   // card above the composer
   const banner = $('banner');
-  if (r.state === 'down') {
-    banner.className = 'card down';
-    banner.replaceChildren(
-      h('p', { class: 'card-title' }, icon('power'), h('span', {}, h('strong', {}, T.downTitle), h('span', { class: 'sub' }, T.downBody))),
-      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: startRouter }, T.startRouter)),
-    );
-    banner.hidden = false;
-  } else if (r.state === 'asking') {
+  if (r.state === 'asking') {
     const tail = r.screen.split('\n').slice(-16).join('\n');
     const wasOpen = banner.querySelector('details')?.open;
     banner.className = 'card alerting';
@@ -394,21 +449,27 @@ function renderState(s) {
 
   // pause
   const pa = $('pause-area');
+  // Offered only while there is work to pause.
+  const busy = r.state === 'working' || s.runs.some((x) => runInfo(x).active)
+    || s.index.tasks.some((t) => /^open/i.test(t.status || ''));
   if (s.paused) {
     pa.replaceChildren(h('button', { class: 'pause-btn on', title: T.pausedSince(s.paused.replace(/^\S+\s*/, '') || s.paused), onclick: resumeHub }, icon('play'), h('span', {}, T.resume)));
-  } else {
+  } else if (busy) {
     pa.replaceChildren(h('button', { class: 'pause-btn', onclick: pauseHub }, icon('pause'), h('span', {}, T.pause)));
+  } else {
+    pa.replaceChildren();
   }
 
   renderSide();
   renderTerminal();
   placeThinking();
+  if (stick) toBottom();
 }
 
 // ---------- sidebar ----------
 let selected = null; // id of the task whose details are open
 
-// Clicking a task or a Worker run opens that task's file.
+// Clicking a task opens its file.
 function selectTask(id) {
   const s = current;
   if (!s || !id) return;
@@ -419,21 +480,39 @@ function selectTask(id) {
   openTask(t);
 }
 
+// What an open task is doing: its Worker's run and its record, in one line.
+// `rank` puts what needs the user first, then what is running.
+function taskState(t, run) {
+  const s = (t.status || '').toLowerCase();
+  const r = run && runInfo(run);
+  const note = (t.note || '').replace(/^waiting for user:\s*/i, '').replace(/^in progress$/i, '');
+  if (r && r.active) {
+    const queued = run.pending ? T.pending(run.pending) : '';
+    return { rank: t.warn ? 1 : 2, dot: t.warn ? 'stop' : r.dot, sub: [r.text, t.warn ? note : '', queued].filter(Boolean).join(' · '), warn: t.warn, since: run.started };
+  }
+  if (s.startsWith('waiting')) return { rank: 0, dot: 'wait', sub: note || T.status.waiting, asks: true, warn: t.warn };
+  if (t.warn) return { rank: 1, dot: 'stop', sub: note, warn: true };
+  if (s.startsWith('on hold')) return { rank: 4, dot: '', sub: T.status['on hold'] };
+  if (r && r.dot === 'stop') return { rank: 1, dot: 'stop', sub: r.text, warn: true };
+  return { rank: 3, dot: taskDot(t), sub: note || taskStatusText(t) };
+}
+
 function renderSide() {
   if (!current) return;
   const s = current;
   const past = s.past || [];
-  const runningIds = new Set(s.runs.filter((r) => /^running/.test(r.status)).map((r) => r.id));
   const sel = (id) => String(selected === id);
+  const runOf = new Map(s.runs.map((r) => [r.id, r]));
+  const open = s.index.tasks.map((t) => ({ ...t, st: taskState(t, runOf.get(t.id)) })).sort((a, b) => a.st.rank - b.st.rank);
 
-  // tasks: open, then ended
-  $('count-tasks').textContent = s.index.tasks.length || '';
-  const openRows = s.index.tasks.map((t) => h('li', {},
-    h('button', { class: 'row', 'aria-current': sel(t.id), onclick: () => selectTask(t.id) },
+  // One list: what waits for the user, what is running, then what has ended.
+  const openRows = open.map((t) => h('li', { class: 'open' },
+    h('button', { class: 'row', 'aria-current': sel(t.id), title: `${t.id} · ${t.project}\n${t.st.sub}`, onclick: () => selectTask(t.id) },
       h('div', {},
-        h('div', { class: 'name' }, dot(runningIds.has(t.id) ? 'go pulse' : taskDot(t)), h('span', {}, t.title)),
-        h('div', { class: `sub${t.warn ? ' warn' : ''}` }, [t.id, t.project, t.note || taskStatusText(t)].filter(Boolean).join(' · ')),
+        h('div', { class: 'name' }, dot(t.st.dot), h('span', {}, t.title)),
+        h('div', { class: `sub${t.st.asks ? ' asks' : ''}${t.st.warn ? ' warn' : ''}` }, t.st.sub),
       ),
+      t.st.since ? h('span', { class: 'meta' }, ago(t.st.since)) : null,
     )));
   const pastRows = past.map((t) => h('li', { class: 'past' },
     h('button', { class: 'row', 'aria-current': sel(t.id), title: [`${t.id} · ${t.project} · ${taskStatusText(t)}`, t.outcome].filter(Boolean).join('\n'), onclick: () => selectTask(t.id) },
@@ -443,38 +522,22 @@ function renderSide() {
       h('span', { class: 'meta' }, ago(t.updated)),
     )));
   $('tasks').replaceChildren(
-    h('li', { class: 'group' }, T.groupOpen),
-    ...(openRows.length ? openRows : [h('li', {}, h('p', { class: 'none' }, T.noTasks))]),
-    ...(pastRows.length ? [h('li', { class: 'group' }, T.groupEnded), ...pastRows] : []),
+    ...openRows,
+    ...(openRows.length && pastRows.length ? [h('li', { class: 'group' }, T.groupEnded)] : []),
+    ...pastRows,
+    ...(openRows.length || pastRows.length ? [] : [h('li', {}, h('p', { class: 'none' }, T.noTasks))]),
   );
-
-  // Worker runs
-  const runs = s.runs.map((x) => ({ ...x, info: runInfo(x) }));
-  const shown = [...runs.filter((x) => x.info.active), ...runs.filter((x) => !x.info.active).slice(0, 8)];
-  $('count-runs').textContent = runs.filter((x) => x.info.active).length || '';
-  $('runs').replaceChildren(...(shown.length ? shown.map((x) => h('li', { class: x.info.active ? '' : 'past' },
-    h('button', { class: 'row', title: x.project, 'aria-current': sel(x.id), onclick: () => selectTask(x.id) },
-      h('div', {},
-        h('div', { class: 'name' }, dot(x.info.dot), h('span', {}, x.project.split('/').pop() || x.project)),
-        h('div', { class: 'sub' }, [x.id, x.info.text, x.pending ? T.pending(x.pending) : ''].filter(Boolean).join(' · ')),
-      ),
-      h('span', { class: 'meta' }, ago(x.info.active ? x.started : (x.ended || x.started))),
-    ))) : [h('li', {}, h('p', { class: 'none' }, T.noRuns))]));
+  // Narrow windows hide the list, so its tab says when something waits.
+  $('switch-dot').className = open.some((t) => t.st.asks) ? 'dot wait' : '';
 
   // collapsed rail: one button per task, status dot in the corner
-  const railBtn = (t, d) => h('li', {}, h('button', { title: `${t.id} ${t.title}`, 'aria-label': `${t.id} ${t.title}`, 'aria-current': sel(t.id), onclick: () => selectTask(t.id) }, t.id, dot(d)));
+  const railBtn = (t, d) => h('li', {}, h('button', { title: `${t.id} ${t.title}`, 'aria-label': `${t.id} ${t.title}`, 'aria-current': sel(t.id), onclick: () => selectTask(t.id) }, t.id, d === null ? null : dot(d)));
   $('rail').replaceChildren(
-    ...s.index.tasks.map((t) => railBtn(t, runningIds.has(t.id) ? 'go pulse' : taskDot(t))),
-    ...(past.length && s.index.tasks.length ? [h('li', { class: 'sep', 'aria-hidden': 'true' })] : []),
-    ...past.map((t) => railBtn(t, /^dropped/i.test(t.status) ? '' : 'done')),
+    ...open.map((t) => railBtn(t, t.st.dot)),
+    ...(past.length && open.length ? [h('li', { class: 'sep', 'aria-hidden': 'true' })] : []),
+    ...past.map((t) => railBtn(t, null)),
   );
 }
-
-document.querySelectorAll('[data-side-tab]').forEach((b) => b.addEventListener('click', () => {
-  document.querySelectorAll('[data-side-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-  $('tasks').hidden = b.dataset.sideTab !== 'tasks';
-  $('runs').hidden = b.dataset.sideTab !== 'runs';
-}));
 
 function setCollapsed(on) {
   $('app').classList.toggle('collapsed', on);
@@ -524,12 +587,15 @@ async function pressKey(key) {
   try { await post('/api/key', { key }); } catch {}
   setTimeout(refreshState, 400);
 }
-async function startRouter(e) {
-  const b = e.currentTarget;
-  b.disabled = true; b.textContent = T.starting;
-  try { await post('/api/router/start'); } catch {}
+let startingUntil = 0;
+async function startRouter() {
+  startingUntil = Date.now() + 10000;
+  if (current) renderState(current);
+  try { await post('/api/router/start'); } catch { startingUntil = 0; }
   setTimeout(refreshState, 1500);
+  setTimeout(refreshState, 10500);
 }
+$('start-router').addEventListener('click', startRouter);
 async function pauseHub() {
   const reason = prompt(T.pauseReason, '');
   if (reason === null) return;
@@ -559,6 +625,13 @@ const input = $('input');
 function grow() {
   input.style.height = 'auto'; input.style.height = `${input.scrollHeight}px`;
   $('composer').classList.toggle('has-text', input.value.trim() !== '');
+  updateHint();
+}
+// While the Router is down its placeholder says so; a draft hides the
+// placeholder, so then the line below says it.
+function updateHint() {
+  const down = $('app').classList.contains('router-down');
+  $('hint').textContent = !down ? T.hint : input.value ? T.downDraft : '';
 }
 input.addEventListener('input', grow);
 input.addEventListener('keydown', (e) => {
@@ -600,7 +673,11 @@ function connect() {
   source.addEventListener('state', (e) => renderState(JSON.parse(e.data)));
   source.addEventListener('open', () => { lostEl?.remove(); lostEl = null; resync(); });
   source.addEventListener('error', () => {
-    if (!lostEl) { lostEl = h('div', { class: 'line' }, dot('wait pulse'), h('span', {}, T.lost)); messages.append(lostEl); }
+    if (lostEl) return;
+    const stick = nearBottom();
+    lostEl = h('div', { class: 'line' }, dot('wait pulse'), h('span', {}, T.lost));
+    messages.append(lostEl);
+    if (stick) toBottom();
   });
 }
 async function resync() {
