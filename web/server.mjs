@@ -19,6 +19,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parsePrompt } from './prompt.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const hub = path.resolve(process.env.CCSA_HUB || path.join(here, '..'));
@@ -108,10 +109,21 @@ function itemsFrom(o) {
     const kind = o.origin && typeof o.origin === 'object' ? o.origin.kind : undefined;
     const content = o.message && o.message.content;
     if (Array.isArray(content) && content.some((b) => b.type === 'tool_result')) {
-      for (const b of content) if (b.type === 'tool_result' && b.is_error) out.push({ id: `${o.uuid}:${b.tool_use_id}`, role: 'failure', ts, tool: b.tool_use_id });
+      for (const b of content) {
+        if (b.type !== 'tool_result') continue;
+        const id = `${o.uuid}:${b.tool_use_id}`;
+        // What the user answered to a question, or said about a plan, is part
+        // of the conversation, though Claude Code files it as a tool result.
+        const said = b.is_error && textOf(b.content).match(/the user said:\n([\s\S]*?)(?:\n\nNote: The user's next|$)/);
+        const denied = b.is_error && /^The user doesn't want to proceed/.test(textOf(b.content));
+        if (said) out.push({ id: `${id}:said`, role: 'user', ts, text: said[1].trim() });
+        else if (b.is_error) out.push({ id, role: 'failure', ts, tool: b.tool_use_id, denied });
+        const answers = o.toolUseResult && o.toolUseResult.answers;
+        if (answers && typeof answers === 'object') out.push({ id: `${id}:qa`, role: 'answers', ts, tool: b.tool_use_id, answers: Object.entries(answers).map(([q, a]) => ({ q, a: String(a) })) });
+      }
       return out;
     }
-    const text = textOf(content).trim();
+    const text = textOf(content).replace(/^\[Request interrupted by user[^\]]*\]\s*/, '').trim();
     if (!text) return out;
     if (kind === 'task-notification' || text.startsWith('<task-notification>')) {
       const summary = (text.match(/<summary>([\s\S]*?)<\/summary>/) || [])[1] || 'Background task finished';
@@ -163,16 +175,23 @@ function refreshChat() {
 }
 
 // ---------- Router pane ----------
+// What the Router is doing, read off its screen. An open question is parsed by
+// prompt.mjs; one it cannot read is still shown, once it has stood still for a
+// while, so nothing the Router asks can go unseen.
+const UNREAD_AFTER = 7000;
+let unread = { id: '', since: 0 };
+
 async function routerPane() {
   const alive = (await run('tmux', [...TMUX, 'has-session', '-t', PANE])).code === 0;
-  if (!alive) return { alive: false, state: 'down', screen: '' };
+  if (!alive) return { alive: false, state: 'down', prompt: null };
   const cap = await run('tmux', [...TMUX, 'capture-pane', '-p', '-J', '-t', PANE, '-S', '-60']);
-  const screen = cap.stdout.replace(/\s+$/, '');
-  const tail = screen.split('\n').slice(-25).join('\n');
-  let state = 'idle';
-  if (/Do you want to|Would you like to|\(y\/n\)|❯\s*1\.\s|Enter to confirm|Esc to cancel/i.test(tail)) state = 'asking';
-  else if (/esc to interrupt/i.test(tail)) state = 'working';
-  return { alive: true, state, screen };
+  let prompt = parsePrompt(cap.stdout);
+  const working = /esc to interrupt/i.test(cap.stdout.trimEnd().split('\n').slice(-25).join('\n'));
+  if (prompt && prompt.kind === 'screen') {
+    if (unread.id !== prompt.id) unread = { id: prompt.id, since: Date.now() };
+    if (working || Date.now() - unread.since < UNREAD_AFTER) return { alive: true, state: 'working', prompt: null };
+  }
+  return { alive: true, state: prompt ? 'asking' : working ? 'working' : 'idle', prompt };
 }
 
 // ---------- work records ----------
@@ -264,11 +283,52 @@ async function state() {
 }
 
 // ---------- actions ----------
-const KEYS = { enter: 'Enter', esc: 'Escape', up: 'Up', down: 'Down', tab: 'Tab', '1': '1', '2': '2', '3': '3', y: 'y', n: 'n' };
+const KEYS = { enter: 'Enter', esc: 'Escape', up: 'Up', down: 'Down', y: 'y', n: 'n' };
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+const keys = (...k) => run('tmux', [...TMUX, 'send-keys', '-t', PANE, ...k]);
+
+// Highlight one option of the open question. Returns false when the screen no
+// longer shows the question the user saw: then nothing may be confirmed.
+async function highlight(id, index) {
+  for (let i = 0; i < 5; i++) {
+    const { prompt } = await routerPane();
+    if (!prompt || prompt.id !== id || !prompt.options[index]) return false;
+    const by = index - prompt.cursor;
+    if (!by) return true;
+    await keys(...Array(Math.abs(by)).fill(by > 0 ? 'Down' : 'Up'));
+    await sleep(200);
+  }
+  return false;
+}
+
+// Answer the open question: pick an option, press a key, or type an answer.
+let answering = false;
+async function answer({ id, option, key, text }) {
+  if (answering) return { ok: false, error: 'busy' };
+  answering = true;
+  try {
+    const { prompt } = await routerPane();
+    if (!prompt || prompt.id !== id) return { ok: false, error: 'changed' };
+    if (Object.hasOwn(KEYS, key ?? '')) return { ok: !(await keys(KEYS[key])).code };
+    const index = typeof text === 'string' ? prompt.options.findIndex((o) => o.input) : option;
+    const chosen = prompt.options[index];
+    if (!chosen) return { ok: false, error: 'no such option' };
+    if (!await highlight(id, index)) return { ok: false, error: 'changed' };
+    if (typeof text === 'string') {
+      // One line: Enter would end the answer early.
+      await run('tmux', [...TMUX, 'send-keys', '-t', PANE, '-l', '--', text.trim().replace(/\s*\n\s*/g, ' ')]);
+      await sleep(250);
+      return { ok: !(await keys('Enter')).code };
+    }
+    return { ok: !(await keys(chosen.checked === null ? 'Enter' : 'Space')).code };
+  } finally { answering = false; }
+}
 
 async function sendToRouter(text) {
   const pane = await routerPane();
   if (!pane.alive) return { ok: false, error: 'router-down' };
+  // Enter after a pasted message would confirm whatever option is highlighted.
+  if (pane.prompt && pane.prompt.kind === 'menu') return { ok: false, error: 'asking' };
   const buf = 'ccsa-web';
   let r = await run('tmux', [...TMUX, 'load-buffer', '-b', buf, '-'], { input: text });
   if (r.code) return { ok: false, error: r.stderr.trim() || 'load-buffer failed' };
@@ -337,6 +397,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', ...SECURITY });
       res.write('retry: 3000\n\n');
+      // Push everything from here on; the page reads what came before itself.
+      refreshChat();
+      if (pushedSeq < 0) pushedSeq = chat.seq;
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;
@@ -349,11 +412,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, r.ok ? 200 : 409, r);
     }
 
-    if (req.method === 'POST' && p === '/api/key') {
-      const { key } = await body(req);
-      if (!KEYS[key]) return send(res, 400, { error: 'key not allowed' });
-      const r = await run('tmux', [...TMUX, 'send-keys', '-t', PANE, KEYS[key]]);
-      return send(res, r.code ? 409 : 200, { ok: !r.code });
+    if (req.method === 'POST' && p === '/api/answer') {
+      const r = await answer(await body(req));
+      return send(res, r.ok ? 200 : 409, r);
     }
 
     if (req.method === 'POST' && p === '/api/router/start') {

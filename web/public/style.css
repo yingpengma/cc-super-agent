@@ -99,11 +99,6 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .title { min-width: 0; margin-right: auto; display: flex; align-items: center; gap: 10px; }
 .title h1 { font-size: 15px; font-weight: 400; margin: 0; line-height: 1.3; white-space: nowrap; }
 .title p { font-size: 13px; color: var(--muted); margin: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tabs { background: none; padding: 0; gap: 2px; }
-.tabs .seg-item { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--fg-2); }
-.tabs .seg-item span { display: none; }
-.tabs .seg-item svg { width: 18px; height: 18px; }
-.tabs .seg-item[aria-selected="true"] { background: var(--selected); box-shadow: none; }
 
 /* ---------- sidebar ---------- */
 .side { border-right: 1px solid var(--line); background: var(--side); overflow: hidden; }
@@ -153,6 +148,7 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .chat-inner > .msg.user + * { margin-top: 28px; }
 .chat-inner > * + .msg.user, .chat-inner > * + .wakes { margin-top: 60px; }
 .chat-inner > .msg.user + .msg.user { margin-top: 8px; }
+.chat-inner > * + .msg.user.reply { margin-top: 16px; }
 
 .msg { overflow-wrap: anywhere; }
 .msg.user { align-self: flex-end; max-width: min(80%, 560px); display: flex; flex-direction: column; align-items: flex-end; }
@@ -198,7 +194,8 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .activity li b { font-weight: 500; color: var(--fg-2); flex: none; }
 .activity li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity li i { display: none; font-style: normal; color: var(--red); flex: none; }
-.activity li.failed i { display: inline; }
+.activity li.failed i, .activity li.denied i { display: inline; }
+.activity li.denied i { color: var(--faint); }
 /* an error that stopped the Router: said by Claude Code, not by the Router */
 .error-line { align-items: baseline; }
 .error-line .dot { transform: translateY(-2px); }
@@ -224,27 +221,25 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .router-down .composer { background: var(--side); }
 .router-down .composer textarea::placeholder { color: var(--muted); }
 #start-router { height: 32px; font-size: 13px; }
-.router-down .main:has(#view-term[hidden]) #router-status { display: none; }
+.router-down #router-status { display: none; }
 
-/* permission / status card above the composer */
-.card { border: 1px solid var(--border); background: var(--bg); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; display: grid; gap: 12px; }
-.card-title { display: flex; align-items: flex-start; gap: 10px; margin: 0; font-size: 14px; font-weight: 500; }
-.card-title svg { color: var(--muted); }
-.card-title .sub { color: var(--muted); font-weight: 400; display: block; font-size: 14px; margin-top: 2px; }
-.card.alerting { border-color: var(--border-strong); }
-.card details summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-.card details summary:hover { color: var(--fg); }
-.card .screen { margin-top: 8px; max-height: 180px; }
+/* a question from the Router, above the composer */
+.card { border: 1px solid var(--border-strong); background: var(--bg); border-radius: 12px; padding: 16px; margin-bottom: 10px; display: grid; gap: 12px; }
+.ask-title { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.ask-detail { margin: 0; padding: 12px 14px; max-height: 38vh; overflow: auto; font: 14px/1.55 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg-2); background: var(--side); border-radius: 8px; }
+.ask-detail.mono { font: 13px/1.55 var(--mono); }
+.ask-rows { display: grid; gap: 2px; margin: 0 -8px; max-height: 38vh; overflow-y: auto; }
+.ask-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 36px; padding: 8px; border-radius: 8px; text-align: left; transition: background-color .12s var(--out); }
+.ask-row:hover:not(:disabled) { background: var(--hover); }
+.ask-label { display: block; font-size: 15px; line-height: 20px; }
+.ask-about { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; }
+.box { width: 18px; height: 18px; margin-top: 1px; flex: none; display: grid; place-items: center; border: 1.5px solid var(--border-strong); border-radius: 5px; }
+.box svg { width: 14px; height: 14px; stroke-width: 2.5; }
+[aria-checked="true"] .box { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.btn.quiet { border-color: transparent; color: var(--muted); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .actions .btn { max-width: 100%; }
 .actions .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* terminal view */
-.term-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 20px 24px; max-width: 1100px; width: 100%; margin: 0 auto; }
-.term-note { margin: 0; color: var(--muted); font-size: 14px; }
-.screen { font: 13px/1.5 var(--mono); background: var(--side); border: 1px solid var(--line); color: var(--fg); border-radius: 10px; padding: 14px 16px; overflow: auto; white-space: pre; margin: 0; }
-.term-wrap .screen { flex: 1; }
-.keys { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* pause all work: in the Router header */
 .pause-btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--fg-2); transition: background-color .15s var(--out), color .15s var(--out); }
@@ -288,7 +283,6 @@ svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   .chat-inner > * + .msg.user, .chat-inner > * + .wakes { margin-top: 44px; }
   .dock { padding: 0 12px 8px; }
   .dock-meta { display: none; }
-  .term-wrap { padding: 12px; }
   .composer textarea { font-size: 16px; }
   #side-toggle { display: none; }
   .app .side-full, .app.collapsed .side-full { display: flex; }

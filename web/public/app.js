@@ -9,17 +9,14 @@ const STRINGS = {
     loginWrong: 'That token was not accepted. Copy it again from .webui/token.',
     loginButton: 'Sign in',
     close: 'Close',
-    chat: 'Chat',
-    terminal: 'Terminal',
     inputLabel: 'Message to the Router',
     inputPlaceholder: 'Tell the Router what you need…',
     send: 'Send',
-    hint: 'Enter to send · Shift+Enter for a new line · the terminal shares this conversation',
+    hint: 'Enter to send · Shift+Enter for a new line',
     tasks: 'Tasks',
     collapse: 'Collapse the sidebar',
     expand: 'Expand the sidebar',
     groupEnded: 'Ended',
-    terminalNote: 'What the Router’s terminal shows right now. Use the keys below to answer a prompt.',
     noTasks: 'No tasks yet.\nNew work appears here once the Router takes it on.',
     emptyTitle: 'Talk to one agent',
     emptyBody: 'Describe the work in your own words. The Router hands it to a Worker in the right project and tells you when there is a result or a decision for you.',
@@ -38,15 +35,21 @@ const STRINGS = {
       message: (n) => `sent ${n} message${n === 1 ? '' : 's'}`,
       other: (n) => `took ${n} other step${n === 1 ? '' : 's'}`,
       notice: (n) => `${n} background notice${n === 1 ? '' : 's'}`,
+      denied: (n) => `you declined ${n}`,
       failed: (n) => `${n} failed`,
       unfinished: (n) => `${n} background job${n === 1 ? '' : 's'} did not finish`,
       join: ', ',
     },
     notice: 'Notice',
     failed: 'failed',
-    askTitle: 'Permission required',
-    askBody: 'The Router is asking in its terminal.',
-    showPrompt: 'Show the prompt',
+    denied: 'declined',
+    askTitle: 'The Router needs your answer',
+    askSkip: 'Skip',
+    askPick: 'Pick an answer, or type your own…',
+    askFirst: 'Answer the question above first',
+    askType: 'Type an answer…',
+    askChanged: 'The question changed before your answer arrived. Nothing was chosen.',
+    prompt: [],
     downInput: 'The Router is not running',
     downDraft: 'Start the Router to send this.',
     startRouter: 'Start the Router',
@@ -60,7 +63,7 @@ const STRINGS = {
     lost: 'Connection lost. Reconnecting…',
     status: { open: 'In progress', waiting: 'Waiting for you', 'on hold': 'On hold', done: 'Done', dropped: 'Dropped' },
     run: { running: 'Running', queued: 'Queued', retrying: 'Retrying', paused: 'Paused', ok: 'Finished', failed: 'Failed' },
-    keys: { '1': '1', '2': '2', '3': '3', enter: 'Enter', esc: 'Esc', up: '↑', down: '↓' },
+    keys: { enter: 'Continue', esc: 'Cancel', up: '↑', down: '↓', y: 'Yes', n: 'No' },
     ago: { now: 'now', m: (n) => `${n}m`, h: (n) => `${n}h`, d: (n) => `${n}d` },
     pending: (n) => `${n} queued`,
   },
@@ -71,17 +74,14 @@ const STRINGS = {
     loginWrong: '口令不对。请从 .webui/token 重新复制。',
     loginButton: '登录',
     close: '关闭',
-    chat: '聊天',
-    terminal: '终端',
     inputLabel: '发给 Router 的消息',
     inputPlaceholder: '告诉 Router 你要做什么…',
     send: '发送',
-    hint: 'Enter 发送 · Shift+Enter 换行 · 终端和网页是同一个对话',
+    hint: 'Enter 发送 · Shift+Enter 换行',
     tasks: '任务',
     collapse: '收起侧边栏',
     expand: '展开侧边栏',
     groupEnded: '已结束',
-    terminalNote: 'Router 终端此刻的画面。需要回答提示时，用下面的按键。',
     noTasks: '还没有任务。\nRouter 接下新活后会出现在这里。',
     emptyTitle: '只跟一个助手说话',
     emptyBody: '用你自己的话描述要做的事。Router 会交给对应项目里的 Worker 去做，有结果或需要你决定时再告诉你。',
@@ -100,15 +100,47 @@ const STRINGS = {
       message: (n) => `发了 ${n} 条消息`,
       other: (n) => `做了 ${n} 步其他操作`,
       notice: (n) => `收到 ${n} 条后台通知`,
+      denied: (n) => `${n} 步你没同意`,
       failed: (n) => `${n} 步没成功`,
       unfinished: (n) => `${n} 个后台任务没跑完`,
       join: '，',
     },
     notice: '通知',
     failed: '没成功',
-    askTitle: '需要你的许可',
-    askBody: 'Router 在终端里提问。',
-    showPrompt: '查看原始提示',
+    denied: '你没同意',
+    askTitle: 'Router 在等你回答',
+    askSkip: '不回答',
+    askPick: '选一个，或者直接打字回答…',
+    askFirst: '先回答上面的问题',
+    askType: '打字回答…',
+    askChanged: '问题已经变了，刚才的回答没有生效。',
+    // Claude Code's own wording; anything else is shown as it stands.
+    prompt: [
+      [/^Do you want to proceed\?$/, '允许执行吗？'],
+      [/^Do you want to make this edit to (.+)\?$/, '允许修改 $1 吗？'],
+      [/^Do you want to create (.+)\?$/, '允许新建 $1 吗？'],
+      [/^Would you like to proceed\?$/, '按这个计划做吗？'],
+      [/^Trust this folder\?$/, '信任这个文件夹吗？'],
+      [/^Files here can run code without asking\. Learn more$/m, '这里的文件可以不经询问就运行代码。'],
+      [/^Bash command$/m, '运行命令'],
+      [/^Create file$/m, '新建文件'],
+      [/^Edit file$/m, '修改文件'],
+      [/^Ready to code\?\nHere is Claude's plan:\n*/, ''],
+      [/^Claude requested permissions to edit (.+) which is a sensitive file\.$/m, '它要改动 $1，这是敏感文件。'],
+      [/^Yes$/, '允许'],
+      [/^No$/, '不允许'],
+      // A permission's scope is kept word for word.
+      [/^Yes, and switch to auto mode.*$/, '允许，并切换到自动模式'],
+      [/^Yes, and don['’]t ask again for:? (.+)$/, '允许，以后不再问：$1'],
+      [/^Yes, and allow Claude to edit files in its (.+) folder for this session$/, '允许，这次会话里改 $1 文件夹都不再问'],
+      [/^Yes, and use auto mode$/, '按计划做，并切换到自动模式'],
+      [/^Yes, manually approve edits$/, '按计划做，每次修改都问我'],
+      [/^Yes, I trust this folder$/, '信任'],
+      [/^No, exit$/, '不信任，退出'],
+      [/^Submit answers$/, '提交'],
+      [/^Cancel$/, '取消'],
+      [/^Next$/, '下一步'],
+    ],
     downInput: 'Router 没在运行',
     downDraft: '启动 Router 后才能发送',
     startRouter: '启动 Router',
@@ -122,7 +154,7 @@ const STRINGS = {
     lost: '连接断开，正在重连…',
     status: { open: '进行中', waiting: '等你回复', 'on hold': '已叫停', done: '已完成', dropped: '已放弃' },
     run: { running: '运行中', queued: '排队中', retrying: '重试中', paused: '已暂停', ok: '已结束', failed: '失败' },
-    keys: { '1': '1', '2': '2', '3': '3', enter: '回车', esc: 'Esc', up: '↑', down: '↓' },
+    keys: { enter: '继续', esc: '取消', up: '↑', down: '↓', y: '是', n: '否' },
     ago: { now: '刚刚', m: (n) => `${n}分钟`, h: (n) => `${n}小时`, d: (n) => `${n}天` },
     pending: (n) => `${n} 条待处理`,
   },
@@ -281,13 +313,15 @@ function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
 // "edited 2 files, ran 3 commands, 1 failed": what the steps amount to.
 function describeSteps(steps) {
   const seen = {};
-  let failed = 0, unfinished = 0;
+  let failed = 0, unfinished = 0, denied = 0;
   for (const li of steps) {
     (seen[li.dataset.kind] ||= new Set()).add(li.dataset.key);
+    if (li.classList.contains('denied')) { denied++; continue; }
     if (!li.classList.contains('failed')) continue;
     if (li.dataset.kind === 'notice') unfinished++; else failed++;
   }
   const parts = Object.keys(T.did).filter((k) => seen[k] && k !== 'notice').map((k) => T.did[k](seen[k].size));
+  if (denied) parts.push(T.did.denied(denied));
   if (failed) parts.push(T.did.failed(failed));
   if (unfinished) parts.push(T.did.unfinished(unfinished));
   if (!parts.length && seen.notice) parts.push(T.did.notice(seen.notice.size));
@@ -314,9 +348,25 @@ function renderItem(it) {
   if (it.role === 'event') {
     return addStep({ kind: 'notice', key: it.id, name: T.notice, text: it.text, failed: it.status && it.status !== 'completed' });
   }
+  if (it.role === 'answers') {
+    // The step that asked is told in full here, so its line goes.
+    const li = messages.querySelector(`li[data-tool="${CSS.escape(it.tool)}"]`);
+    const g = li && li.closest('.activity');
+    if (li) li.remove();
+    if (g && g.querySelector('li')) relabel(g); else if (g) g.remove();
+    group = null;
+    for (const { q, a } of it.answers) {
+      messages.append(h('div', { class: 'msg prose' }, h('p', {}, q)), h('div', { class: 'msg user reply', title: new Date(it.ts).toLocaleString() }, h('div', { class: 'bubble' }, a)));
+    }
+    return;
+  }
   if (it.role === 'failure') {
     const li = messages.querySelector(`li[data-tool="${CSS.escape(it.tool)}"]`);
-    if (li) { li.classList.add('failed'); relabel(li.closest('.activity')); }
+    if (li) {
+      li.classList.add(it.denied ? 'denied' : 'failed');
+      if (it.denied) li.querySelector('i').textContent = T.denied;
+      relabel(li.closest('.activity'));
+    }
     return;
   }
   group = null;
@@ -333,6 +383,11 @@ function renderItem(it) {
     messages.append(h('div', { class: 'line error-line' }, dot('stop'), h('div', { class: 'prose' })));
     messages.lastElementChild.lastElementChild.innerHTML = markdown(it.text);
   }
+}
+
+function notice(text) {
+  messages.append(h('div', { class: 'line' }, dot('stop'), h('span', {}, text)));
+  toBottom();
 }
 
 function emptyState() {
@@ -389,21 +444,73 @@ function runInfo(r) {
   return { dot: 'stop', text: T.run.failed, active: false };
 }
 
-// Buttons for a terminal prompt. Numbered options ("❯ 1. Yes") become buttons
-// labelled with their own text; without them, offer the generic keys.
-function promptButtons(screen) {
-  const opts = [];
-  for (const line of screen.split('\n')) {
-    const m = line.match(/^\s*(?:[❯>]\s*)?([1-9])\.\s+(.+?)\s*$/);
-    if (m && ['1', '2', '3'].includes(m[1]) && !opts.some((o) => o.key === m[1])) opts.push({ key: m[1], text: m[2] });
+// ---------- the Router's questions ----------
+// Whatever the Router asks in its terminal is asked here. The server reads the
+// question off the screen; one it cannot read arrives as plain text and gets
+// the usual keys, so the user never has to open the terminal.
+const say = (text) => T.prompt.reduce((s, [re, to]) => s.replace(re, to), text).replace(/\s{2,}/g, ' · ');
+const sayAll = (text) => T.prompt.reduce((s, [re, to]) => s.replace(re, to), text).trim();
+let shownPrompt = '';
+
+const openPrompt = () => (current && current.router.prompt) || null;
+const typedAnswer = (p) => !!p && p.kind === 'menu' && p.options.some((o) => o.input);
+
+async function reply(data) {
+  const p = openPrompt();
+  if (!p) return false;
+  $('banner').querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  let ok = true;
+  try { await post('/api/answer', { id: p.id, ...data }); } catch (e) {
+    ok = false;
+    if (e.data && e.data.error === 'changed') notice(T.askChanged);
   }
-  if (!opts.length) {
-    return ['esc', 'up', 'down', 'enter'].map((k) => h('button', { class: `btn${k === 'enter' ? ' primary' : ''}`, onclick: () => pressKey(k) }, T.keys[k]));
+  shownPrompt = ''; // draw again, with live buttons, whatever comes back
+  setTimeout(refreshState, 350);
+  setTimeout(refreshState, 1500);
+  return ok;
+}
+
+function renderPrompt(p) {
+  const key = JSON.stringify(p);
+  if (key === shownPrompt) return;
+  shownPrompt = key;
+  const banner = $('banner');
+  banner.hidden = !p;
+  if (!p) { banner.replaceChildren(); return; }
+  const scrolled = banner.querySelector('.ask-detail')?.scrollTop || 0;
+
+  const pick = (i) => () => reply({ option: i });
+  const options = p.options.map((o, i) => ({ ...o, i })).filter((o) => !o.input);
+  const isNo = (o) => /^(No\b|Cancel)/.test(o.label);
+  const button = (o, primary) => h('button', { class: `btn${primary ? ' primary' : ''}`, title: o.label, onclick: pick(o.i) }, h('span', {}, say(o.label)));
+  const boxes = options.some((o) => o.checked !== null);
+  const asRows = boxes || options.length > 4 || options.some((o) => o.about) || typedAnswer(p) && !options.some((o) => /^Yes/.test(o.label));
+
+  const rows = asRows ? options.filter((o) => !boxes || o.checked !== null) : [];
+  const buttons = asRows ? options.filter((o) => !rows.includes(o)) : options;
+  const first = buttons.find((o) => !isNo(o));
+  const actions = [];
+  if (p.kind === 'screen') {
+    const yn = /\(y\/n\)|\[y\/n\]/i.test(p.detail);
+    for (const k of yn ? ['esc', 'n', 'y'] : ['esc', 'up', 'down', 'enter']) {
+      actions.push(h('button', { class: `btn${k === 'enter' || k === 'y' ? ' primary' : ''}`, onclick: () => reply({ key: k }) }, T.keys[k]));
+    }
+  } else {
+    if (!options.some(isNo)) actions.push(h('button', { class: 'btn quiet', onclick: () => reply({ key: 'esc' }) }, T.askSkip));
+    actions.push(...buttons.slice().reverse().map((o) => button(o, o === first)));
   }
-  return [
-    h('button', { class: 'btn', onclick: () => pressKey('esc') }, T.keys.esc),
-    ...opts.slice().reverse().map((o) => h('button', { class: `btn${o.key === '1' ? ' primary' : ''}`, title: o.text, onclick: () => pressKey(o.key) }, h('span', {}, o.text))),
-  ];
+  const detail = sayAll(p.detail);
+  banner.className = 'card ask';
+  banner.replaceChildren(...[
+    h('p', { class: 'ask-title' }, p.title ? say(p.title) : T.askTitle),
+    detail && h('pre', { class: `ask-detail${/^Do you want/.test(p.title) || p.kind === 'screen' ? ' mono' : ''}` }, detail),
+    rows.length ? h('div', { class: 'ask-rows' }, rows.map((o) => h('button', { class: 'ask-row', role: boxes ? 'checkbox' : null, 'aria-checked': boxes ? String(o.checked) : null, onclick: pick(o.i) },
+      boxes ? h('span', { class: 'box' }, o.checked ? icon('check') : null) : null,
+      h('span', {}, h('span', { class: 'ask-label' }, say(o.label)), o.about ? h('span', { class: 'ask-about' }, o.about) : null)))) : null,
+    h('div', { class: 'actions' }, actions),
+  ].filter(Boolean));
+  const d = banner.querySelector('.ask-detail');
+  if (d) d.scrollTop = scrolled;
 }
 
 function renderState(s) {
@@ -418,31 +525,18 @@ function renderState(s) {
   $('router-status').replaceChildren(dot(d), h('span', {}, label));
   const down = r.state === 'down';
   $('app').classList.toggle('router-down', down);
-  $('send').disabled = down;
+  $('send').disabled = down || (r.prompt?.kind === 'menu' && !typedAnswer(r.prompt));
   $('send').hidden = down;
   const sb = $('start-router');
   if (!down) startingUntil = 0;
   sb.hidden = !down;
   sb.disabled = Date.now() < startingUntil;
   sb.textContent = sb.disabled ? T.starting : T.startRouter;
-  input.placeholder = down ? T.downInput : T.inputPlaceholder;
+  input.placeholder = down ? T.downInput : !r.prompt ? T.inputPlaceholder
+    : r.prompt.kind === 'screen' ? T.askType : typedAnswer(r.prompt) ? T.askPick : T.askFirst;
   updateHint();
 
-  // card above the composer
-  const banner = $('banner');
-  if (r.state === 'asking') {
-    const tail = r.screen.split('\n').slice(-16).join('\n');
-    const wasOpen = banner.querySelector('details')?.open;
-    banner.className = 'card alerting';
-    banner.replaceChildren(
-      h('p', { class: 'card-title' }, icon('shield'), h('span', {}, h('strong', {}, T.askTitle), h('span', { class: 'sub' }, T.askBody))),
-      h('details', { open: wasOpen || undefined }, h('summary', {}, T.showPrompt), h('pre', { class: 'screen' }, tail)),
-      h('div', { class: 'actions' }, ...promptButtons(tail)),
-    );
-    banner.hidden = false;
-  } else {
-    banner.hidden = true;
-  }
+  renderPrompt(r.prompt);
 
   // alerts
   $('alerts').replaceChildren(...s.index.alerts.map((a) => h('p', { class: 'alert' }, icon('alert'), h('span', {}, a))));
@@ -461,7 +555,6 @@ function renderState(s) {
   }
 
   renderSide();
-  renderTerminal();
   placeThinking();
   if (stick) toBottom();
 }
@@ -561,32 +654,7 @@ function showPane(name) {
 }
 document.querySelectorAll('[data-pane]').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
 
-// ---------- terminal view ----------
-function renderTerminal() {
-  if ($('view-term').hidden || !current) return;
-  const sc = $('term-screen');
-  const atEnd = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 40;
-  sc.textContent = current.router.screen || '';
-  if (atEnd) sc.scrollTop = sc.scrollHeight;
-}
-$('term-keys').replaceChildren(...['1', '2', '3', 'up', 'down', 'esc', 'enter'].map((k) =>
-  h('button', { class: `btn${k === 'enter' ? ' primary' : ''}`, onclick: () => pressKey(k) }, T.keys[k])));
-
-function showView(v) {
-  document.querySelectorAll('[data-view]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.view === v)));
-  if ($('view-chat').hidden === (v !== 'chat') && $('view-term').hidden === (v !== 'term')) return;
-  $('view-chat').hidden = v !== 'chat';
-  $('view-term').hidden = v !== 'term';
-  if (v === 'term') { renderTerminal(); const sc = $('term-screen'); sc.scrollTop = sc.scrollHeight; }
-  else { toBottom(); input.focus(); }
-}
-document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
-
 // ---------- actions ----------
-async function pressKey(key) {
-  try { await post('/api/key', { key }); } catch {}
-  setTimeout(refreshState, 400);
-}
 let startingUntil = 0;
 async function startRouter() {
   startingUntil = Date.now() + 10000;
@@ -631,7 +699,8 @@ function grow() {
 // placeholder, so then the line below says it.
 function updateHint() {
   const down = $('app').classList.contains('router-down');
-  $('hint').textContent = !down ? T.hint : input.value ? T.downDraft : '';
+  const blocked = !down && $('send').disabled;
+  $('hint').textContent = down ? (input.value ? T.downDraft : '') : blocked ? (input.value ? T.askFirst : '') : T.hint;
 }
 input.addEventListener('input', grow);
 input.addEventListener('keydown', (e) => {
@@ -644,6 +713,11 @@ $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = input.value;
   if (!text.trim() || $('send').disabled) return;
+  if (typedAnswer(openPrompt())) {
+    input.value = ''; grow();
+    if (!await reply({ text })) { input.value = text; grow(); }
+    return;
+  }
   const el = h('div', { class: 'msg user pending', 'data-text': text.trim() }, h('div', { class: 'bubble' }, text));
   messages.querySelector('.empty')?.remove();
   messages.append(el);
@@ -654,9 +728,9 @@ $('composer').addEventListener('submit', async (e) => {
   } catch (err) {
     el.remove(); pendingEls = pendingEls.filter((p) => p !== el);
     input.value = text; grow();
-    const msg = err.data && err.data.error === 'router-down' ? T.sendFailed : T.sendError(err.message);
-    messages.append(h('div', { class: 'line' }, dot('stop'), h('span', {}, msg)));
-    toBottom();
+    const why = err.data && err.data.error;
+    notice(why === 'router-down' ? T.sendFailed : why === 'asking' ? T.askFirst : T.sendError(err.message));
+    refreshState();
   }
 });
 
