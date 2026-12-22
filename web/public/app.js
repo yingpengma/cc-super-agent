@@ -14,8 +14,20 @@ const STRINGS = {
     send: 'Send',
     hint: 'Enter to send · Shift+Enter for a new line',
     tasks: 'Tasks',
-    collapse: 'Collapse the sidebar',
-    expand: 'Expand the sidebar',
+    findTask: 'Find a task',
+    noMatch: 'No task matches.',
+    pin: 'Keep open at the side',
+    unpin: 'Stop keeping it open',
+    sum: { doing: (n) => `${n} in progress`, asks: (n) => `${n} waiting for you`, stuck: (n) => `${n} stuck`, held: (n) => `${n} on hold` },
+    askLater: 'Later',
+    details: 'Details',
+    replied: 'Answered',
+    noReport: 'The Worker stopped without a report',
+    result: 'Result',
+    request: 'What you asked for',
+    process: (n) => `What happened (${n})`,
+    inChat: 'Show in the conversation',
+    ofTask: (t, q) => `${t}: ${q}`,
     groupEnded: 'Ended',
     noTasks: 'No tasks yet.\nNew work appears here once the Router takes it on.',
     emptyTitle: 'Talk to one agent',
@@ -27,6 +39,7 @@ const STRINGS = {
     thinking: 'The Router is working on it…',
     did: {
       dispatch: (n) => `briefed a Worker${n === 1 ? '' : ` ${n} times`}`,
+      record: () => 'updated the task records',
       edit: (n) => `edited ${n} file${n === 1 ? '' : 's'}`,
       read: (n) => `read ${n} file${n === 1 ? '' : 's'}`,
       search: (n) => `searched ${n === 1 ? 'once' : `${n} times`}`,
@@ -61,8 +74,8 @@ const STRINGS = {
     sendFailed: 'Not delivered: the Router is not running.',
     sendError: (e) => `Not delivered: ${e}`,
     lost: 'Connection lost. Reconnecting…',
-    status: { open: 'In progress', waiting: 'Waiting for you', 'on hold': 'On hold', done: 'Done', dropped: 'Dropped' },
-    run: { running: 'Running', queued: 'Queued', retrying: 'Retrying', paused: 'Paused', ok: 'Finished', failed: 'Failed' },
+    status: { open: 'Not started', waiting: 'Waiting for you', 'on hold': 'On hold', done: 'Done', dropped: 'Dropped' },
+    run: { running: 'In progress', queued: 'Queued', retrying: 'Retrying', paused: 'Paused', ok: 'Finished', failed: 'Failed' },
     keys: { enter: 'Continue', esc: 'Cancel', up: '↑', down: '↓', y: 'Yes', n: 'No' },
     ago: { now: 'now', m: (n) => `${n}m`, h: (n) => `${n}h`, d: (n) => `${n}d` },
     pending: (n) => `${n} queued`,
@@ -79,8 +92,20 @@ const STRINGS = {
     send: '发送',
     hint: 'Enter 发送 · Shift+Enter 换行',
     tasks: '任务',
-    collapse: '收起侧边栏',
-    expand: '展开侧边栏',
+    findTask: '搜索任务',
+    noMatch: '没有找到这样的任务。',
+    pin: '固定在旁边',
+    unpin: '取消固定',
+    sum: { doing: (n) => `${n} 件在做`, asks: (n) => `${n} 件等你`, stuck: (n) => `${n} 件卡住`, held: (n) => `${n} 件叫停` },
+    askLater: '先不答',
+    details: '查看详情',
+    replied: '已回答',
+    noReport: 'Worker 停了，但没有回报',
+    result: '结果',
+    request: '你当时说的',
+    process: (n) => `过程（${n} 条）`,
+    inChat: '在对话里看',
+    ofTask: (t, q) => `${t}：${q}`,
     groupEnded: '已结束',
     noTasks: '还没有任务。\nRouter 接下新活后会出现在这里。',
     emptyTitle: '只跟一个助手说话',
@@ -92,6 +117,7 @@ const STRINGS = {
     thinking: 'Router 正在处理…',
     did: {
       dispatch: (n) => (n === 1 ? '把活派给了 Worker' : `给 Worker 派了 ${n} 次活`),
+      record: () => '更新了任务记录',
       edit: (n) => `改了 ${n} 个文件`,
       read: (n) => `读了 ${n} 个文件`,
       search: (n) => `搜了 ${n} 次`,
@@ -152,8 +178,8 @@ const STRINGS = {
     sendFailed: '没发出去：Router 没在运行。',
     sendError: (e) => `没发出去：${e}`,
     lost: '连接断开，正在重连…',
-    status: { open: '进行中', waiting: '等你回复', 'on hold': '已叫停', done: '已完成', dropped: '已放弃' },
-    run: { running: '运行中', queued: '排队中', retrying: '重试中', paused: '已暂停', ok: '已结束', failed: '失败' },
+    status: { open: '还没开始', waiting: '等你回答', 'on hold': '已叫停', done: '已完成', dropped: '已放弃' },
+    run: { running: '正在做', queued: '排队中', retrying: '重试中', paused: '已暂停', ok: '已结束', failed: '失败' },
     keys: { enter: '继续', esc: '取消', up: '↑', down: '↓', y: '是', n: '否' },
     ago: { now: '刚刚', m: (n) => `${n}分钟`, h: (n) => `${n}小时`, d: (n) => `${n}天` },
     pending: (n) => `${n} 条待处理`,
@@ -306,6 +332,7 @@ const scroller = $('chat-scroll');
 let lastSeq = 0;
 let group = null; // current run of tool steps and background notices
 let pendingEls = [];
+let turn = null; // what opened the current turn: a prompt, or a notice that woke the Router
 
 function nearBottom() { return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120; }
 function toBottom() { scroller.scrollTop = scroller.scrollHeight; }
@@ -320,6 +347,8 @@ function describeSteps(steps) {
     if (!li.classList.contains('failed')) continue;
     if (li.dataset.kind === 'notice') unfinished++; else failed++;
   }
+  // Bookkeeping is worth a mention only when nothing else was done.
+  if (Object.keys(seen).some((k) => k !== 'record' && k !== 'notice')) delete seen.record;
   const parts = Object.keys(T.did).filter((k) => seen[k] && k !== 'notice').map((k) => T.did[k](seen[k].size));
   if (denied) parts.push(T.did.denied(denied));
   if (failed) parts.push(T.did.failed(failed));
@@ -328,7 +357,12 @@ function describeSteps(steps) {
   const text = parts.join(T.did.join);
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
-function relabel(g) { g.querySelector('summary span').textContent = describeSteps(g.querySelectorAll('li')); }
+function relabel(g) {
+  const steps = [...g.querySelectorAll('li')];
+  g.querySelector('summary span').textContent = describeSteps(steps);
+  // Record keeping alone is not news: the task's line already shows it.
+  g.hidden = steps.every((li) => li.dataset.kind === 'record' && !li.matches('.failed, .denied'));
+}
 
 function addStep({ kind, key, name, text, tool, failed }) {
   if (!group) {
@@ -337,14 +371,35 @@ function addStep({ kind, key, name, text, tool, failed }) {
     const wakes = kind === 'notice' && prev && !prev.matches('.msg.user');
     group = h('details', { class: `activity${wakes ? ' wakes' : ''}` }, h('summary', { class: 'line' }, h('span')), h('ol'));
     messages.append(group);
+    if (wakes) turn = group;
   }
   group.querySelector('ol').append(h('li', { class: failed ? 'failed' : '', 'data-kind': kind, 'data-key': key, 'data-tool': tool },
     h('b', {}, name), h('span', { title: text }, text), h('i', {}, T.failed)));
   relabel(group);
 }
 
+// A message, with what it answers named above it. Answers to a Worker's
+// question carry the task in their first line, so the Router knows too.
+const RE_LINE = /^\[Re: task (\d+) ([^\n]*)\]\n([\s\S]+)$/;
+function bubble(text) {
+  const m = text.match(RE_LINE);
+  return h('div', { class: 'bubble' }, m ? [h('span', { class: 're' }, m[2]), m[3]] : text);
+}
+
+// A task is one line under the prompt it came from. It stays there and changes
+// in place; a follow-up moves it to the turn that followed up.
+function placeTask(id) {
+  let el = messages.querySelector(`.task-line[data-task="${CSS.escape(id)}"]`);
+  if (!el) el = h('button', { class: 'task-line', 'data-task': id, onclick: () => openLine(id) });
+  let after = turn && turn.isConnected ? turn : null;
+  while (after && after.nextElementSibling?.matches('.task-line') && after.nextElementSibling !== el) after = after.nextElementSibling;
+  if (after) after.after(el); else { messages.append(el); group = null; }
+  drawLine(el);
+}
+
 function renderItem(it) {
   if (it.role === 'tool') return addStep(it);
+  if (it.role === 'task') return placeTask(it.task);
   if (it.role === 'event') {
     return addStep({ kind: 'notice', key: it.id, name: T.notice, text: it.text, failed: it.status && it.status !== 'completed' });
   }
@@ -374,7 +429,8 @@ function renderItem(it) {
     const i = pendingEls.findIndex((p) => p.dataset.text === it.text.trim());
     if (i >= 0) { pendingEls[i].remove(); pendingEls.splice(i, 1); }
     // No visible timestamp under each prompt; the time shows on hover.
-    messages.append(h('div', { class: 'msg user', title: new Date(it.ts).toLocaleString() }, h('div', { class: 'bubble' }, it.text)));
+    turn = h('div', { class: 'msg user', title: new Date(it.ts).toLocaleString() }, bubble(it.text));
+    messages.append(turn);
   } else if (it.role === 'assistant') {
     const el = h('div', { class: 'msg prose' });
     el.innerHTML = markdown(it.text);
@@ -403,7 +459,7 @@ function addItems(items, { initial } = {}) {
     renderItem(it);
     lastSeq = it.seq;
   }
-  if (!messages.querySelector('.msg, .line, .activity')) messages.replaceChildren(emptyState());
+  if (!messages.querySelector('.msg, .line, .activity, .task-line')) messages.replaceChildren(emptyState());
   placeThinking();
   if (stick) toBottom();
 }
@@ -422,13 +478,6 @@ function placeThinking() {
 // ---------- state rendering ----------
 let current = null;
 
-function taskDot(t) {
-  if (t.warn) return 'stop';
-  const s = (t.status || '').toLowerCase();
-  if (s.startsWith('waiting')) return 'wait';
-  if (s.startsWith('on hold')) return '';
-  return 'go';
-}
 function taskStatusText(t) {
   const s = (t.status || '').toLowerCase();
   const key = Object.keys(T.status).find((k) => s.startsWith(k));
@@ -471,12 +520,12 @@ async function reply(data) {
 }
 
 function renderPrompt(p) {
-  const key = JSON.stringify(p);
+  const key = JSON.stringify(p) || '';
   if (key === shownPrompt) return;
   shownPrompt = key;
   const banner = $('banner');
-  banner.hidden = !p;
-  if (!p) { banner.replaceChildren(); return; }
+  if (!p) return;
+  banner.hidden = false;
   const scrolled = banner.querySelector('.ask-detail')?.scrollTop || 0;
 
   const pick = (i) => () => reply({ option: i });
@@ -513,8 +562,60 @@ function renderPrompt(p) {
   if (d) d.scrollTop = scrolled;
 }
 
+// A Worker's question, asked in the same place. One at a time, oldest first;
+// `marks` remembers which ones the user has answered or put off.
+let marks = {};
+let front = ''; // the task whose question the user asked to see first
+try { marks = JSON.parse(sessionStorage.getItem('ccsa-marks')) || {}; } catch {}
+function mark(id, how) {
+  const t = findTask(id);
+  if (how && t) marks[id] = { how, q: questionOf(t) }; else delete marks[id];
+  sessionStorage.setItem('ccsa-marks', JSON.stringify(marks));
+  if (current) renderState(current);
+}
+const questionOf = (t) => (t.note || '').match(/^waiting for user:\s*(.+)$/i)?.[1] || '';
+const markOf = (t) => (marks[t.id] && marks[t.id].q === questionOf(t) ? marks[t.id].how : '');
+// "Which font? [Song / Hei]": a question may end with its answers.
+function splitQuestion(q) {
+  const m = q.match(/^(.*?)\s*\[([^[\]]+\s\/\s[^[\]]+)\]\s*$/);
+  return m ? { text: m[1], options: m[2].split(/\s+\/\s+/).map((x) => x.trim()).filter(Boolean) } : { text: q, options: [] };
+}
+function askedTask() {
+  if (!current || current.router.prompt || current.router.state === 'down') return null;
+  return current.index.tasks.filter((t) => questionOf(t) && !markOf(t))
+    .sort((a, b) => (b.id === front) - (a.id === front) || (a.updated || '').localeCompare(b.updated || '') || a.id.localeCompare(b.id, undefined, { numeric: true }))[0] || null;
+}
+async function answerTask(t, text) {
+  mark(t.id, 'answered');
+  if (!await deliver(`[Re: task ${t.id} ${t.title}: ${splitQuestion(questionOf(t)).text}]\n${text.trim()}`)) { mark(t.id, ''); return false; }
+  return true;
+}
+let shownTask = '';
+function renderTaskQuestion(t) {
+  const key = t ? `${t.id} ${t.note}` : '';
+  if (key === shownTask) return;
+  shownTask = key;
+  if (!t) return;
+  const { text, options } = splitQuestion(questionOf(t));
+  const banner = $('banner');
+  banner.className = 'card ask';
+  banner.hidden = false;
+  banner.replaceChildren(
+    h('p', { class: 'ask-title' }, T.ofTask(t.title, text)),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn quiet', onclick: () => openTask(t) }, T.details),
+      h('button', { class: 'btn quiet', onclick: () => mark(t.id, 'later') }, T.askLater),
+      options.map((o) => h('button', { class: 'btn', title: o, onclick: () => answerTask(t, o) }, h('span', {}, o)))),
+  );
+}
+
 function renderState(s) {
   current = s;
+  // A question that is gone may be asked again: forget what was done with it.
+  for (const id of Object.keys(marks)) {
+    const t = findTask(id);
+    if (!t || questionOf(t) !== marks[id].q) delete marks[id];
+  }
   const stick = nearBottom();
   const r = s.router;
   routerState = r.state;
@@ -534,9 +635,13 @@ function renderState(s) {
   sb.textContent = sb.disabled ? T.starting : T.startRouter;
   input.placeholder = down ? T.downInput : !r.prompt ? T.inputPlaceholder
     : r.prompt.kind === 'screen' ? T.askType : typedAnswer(r.prompt) ? T.askPick : T.askFirst;
+  const asked = askedTask();
+  if (asked) input.placeholder = splitQuestion(questionOf(asked)).options.length ? T.askPick : T.askType;
   updateHint();
 
   renderPrompt(r.prompt);
+  renderTaskQuestion(asked);
+  if (!r.prompt && !asked) { $('banner').hidden = true; $('banner').replaceChildren(); }
 
   // alerts
   $('alerts').replaceChildren(...s.index.alerts.map((a) => h('p', { class: 'alert' }, icon('alert'), h('span', {}, a))));
@@ -554,105 +659,140 @@ function renderState(s) {
     pa.replaceChildren();
   }
 
-  renderSide();
+  renderTasks();
   placeThinking();
   if (stick) toBottom();
 }
 
-// ---------- sidebar ----------
-let selected = null; // id of the task whose details are open
+// ---------- tasks ----------
+// A task shows as a line in the conversation, as a question above the composer
+// when it needs the user, and as a count in the header. The panel behind the
+// count lists them all.
+const allTasks = () => (current ? [...current.index.tasks, ...(current.past || [])] : []);
+const findTask = (id) => allTasks().find((t) => t.id === id);
+const isPast = (t) => /^(done|dropped)/i.test(t.status || '');
 
-// Clicking a task opens its file.
-function selectTask(id) {
-  const s = current;
-  if (!s || !id) return;
-  const t = [...s.index.tasks, ...(s.past || [])].find((x) => x.id === id);
-  if (!t || !t.file) return;
-  selected = id;
-  renderSide();
+// What a task is doing, in a few words. `rank` orders the panel; `sum` is the
+// count in the header it belongs to.
+function taskState(t) {
+  const s = (t.status || '').toLowerCase();
+  if (isPast(t)) return { rank: 9, done: s.startsWith('done'), sub: t.outcome || taskStatusText(t) };
+  const run = current.runs.find((r) => r.id === t.id);
+  const r = run && runInfo(run);
+  if (questionOf(t)) {
+    if (markOf(t) === 'answered') return { rank: 2, sum: 'doing', dot: 'go', sub: T.replied };
+    return { rank: 0, sum: 'asks', dot: 'wait', sub: T.status.waiting, question: splitQuestion(questionOf(t)).text };
+  }
+  if (t.flag || t.warn) return { rank: 1, sum: 'stuck', dot: 'stop', sub: t.flag || t.note, warn: true };
+  if (r && r.active) {
+    return { rank: 2, sum: 'doing', dot: r.dot, sub: [r.text, run.started && ago(run.started), run.pending && T.pending(run.pending)].filter(Boolean).join(' · ') };
+  }
+  if (s.startsWith('on hold')) return { rank: 4, sum: 'held', dot: '', sub: T.status['on hold'] };
+  if (s.startsWith('waiting')) return { rank: 1, sum: 'stuck', dot: 'stop', sub: /without a report/.test(t.note) ? T.noReport : t.note.replace(/^(blocked|failed):\s*/, ''), warn: true };
+  return { rank: 3, sum: 'doing', dot: 'go', sub: taskStatusText(t) };
+}
+
+function drawLine(el) {
+  const t = findTask(el.dataset.task);
+  el.hidden = !t;
+  if (!t) return;
+  const st = taskState(t);
+  el.title = `${t.id} · ${t.project}`;
+  el.replaceChildren(st.done ? icon('check') : dot(st.dot || ''),
+    h('span', { class: `task-text${st.warn ? ' warn' : ''}` }, h('b', {}, t.title), h('span', {}, st.sub)), icon('chev'));
+}
+
+// A line that waits for an answer brings its question back; others show details.
+function openLine(id) {
+  const t = findTask(id);
+  if (!t) return;
+  if (questionOf(t) && !isPast(t)) { ask(t); return; }
   openTask(t);
 }
-
-// What an open task is doing: its Worker's run and its record, in one line.
-// `rank` puts what needs the user first, then what is running.
-function taskState(t, run) {
-  const s = (t.status || '').toLowerCase();
-  const r = run && runInfo(run);
-  const note = (t.note || '').replace(/^waiting for user:\s*/i, '').replace(/^in progress$/i, '');
-  if (r && r.active) {
-    const queued = run.pending ? T.pending(run.pending) : '';
-    return { rank: t.warn ? 1 : 2, dot: t.warn ? 'stop' : r.dot, sub: [r.text, t.warn ? note : '', queued].filter(Boolean).join(' · '), warn: t.warn, since: run.started };
-  }
-  if (s.startsWith('waiting')) return { rank: 0, dot: 'wait', sub: note || T.status.waiting, asks: true, warn: t.warn };
-  if (t.warn) return { rank: 1, dot: 'stop', sub: note, warn: true };
-  if (s.startsWith('on hold')) return { rank: 4, dot: '', sub: T.status['on hold'] };
-  if (r && r.dot === 'stop') return { rank: 1, dot: 'stop', sub: r.text, warn: true };
-  return { rank: 3, dot: taskDot(t), sub: note || taskStatusText(t) };
+function ask(t) {
+  front = t.id;
+  mark(t.id, '');
+  if (askedTask()?.id !== t.id) { openTask(t); return; }
+  input.focus();
 }
 
-function renderSide() {
-  if (!current) return;
-  const s = current;
-  const past = s.past || [];
-  const sel = (id) => String(selected === id);
-  const runOf = new Map(s.runs.map((r) => [r.id, r]));
-  const open = s.index.tasks.map((t) => ({ ...t, st: taskState(t, runOf.get(t.id)) })).sort((a, b) => a.st.rank - b.st.rank);
+function showInChat(id) {
+  const el = messages.querySelector(`.task-line[data-task="${CSS.escape(id)}"]`);
+  if (!el) return false;
+  el.scrollIntoView({ block: 'center' });
+  el.classList.remove('flash');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('flash');
+  return true;
+}
 
-  // One list: what waits for the user, what is running, then what has ended.
-  const openRows = open.map((t) => h('li', { class: 'open' },
-    h('button', { class: 'row', 'aria-current': sel(t.id), title: `${t.id} · ${t.project}\n${t.st.sub}`, onclick: () => selectTask(t.id) },
-      h('div', {},
-        h('div', { class: 'name' }, dot(t.st.dot), h('span', {}, t.title)),
-        h('div', { class: `sub${t.st.asks ? ' asks' : ''}${t.st.warn ? ' warn' : ''}` }, t.st.sub),
-      ),
-      t.st.since ? h('span', { class: 'meta' }, ago(t.st.since)) : null,
-    )));
-  const pastRows = past.map((t) => h('li', { class: 'past' },
-    h('button', { class: 'row', 'aria-current': sel(t.id), title: [`${t.id} · ${t.project} · ${taskStatusText(t)}`, t.outcome].filter(Boolean).join('\n'), onclick: () => selectTask(t.id) },
-      h('div', {},
-        h('div', { class: 'name' }, h('span', {}, t.title)),
-      ),
-      h('span', { class: 'meta' }, ago(t.updated)),
-    )));
-  $('tasks').replaceChildren(
-    ...openRows,
+function renderTasks() {
+  messages.querySelectorAll('.task-line').forEach(drawLine);
+  const open = current.index.tasks.map((t) => ({ ...t, st: taskState(t) })).sort((a, b) => a.st.rank - b.st.rank);
+  const past = current.past || [];
+
+  // header: "2 in progress · 1 waiting for you"; nothing when nothing is open
+  const count = (k) => open.filter((t) => t.st.sum === k).length;
+  const sums = ['asks', 'stuck', 'doing', 'held'].filter(count);
+  $('tasks-sum').replaceChildren(...sums.map((k) => h('span', { class: k }, T.sum[k](count(k)))));
+  $('tasks-btn').title = T.tasks;
+  $('tasks-btn').setAttribute('aria-label', [T.tasks, ...sums.map((k) => T.sum[k](count(k)))].join(' · '));
+  // The tab says when something waits, for a user who is elsewhere.
+  const waits = count('asks') + (current.router.prompt ? 1 : 0);
+  document.title = (waits ? `(${waits}) ` : '') + pageTitle;
+
+  if ($('tasks-panel').hidden) return;
+  const find = $('tasks-find').value.trim().toLowerCase();
+  const hit = (t) => !find || [t.id, t.title, t.project, t.note, t.outcome].some((x) => (x || '').toLowerCase().includes(find));
+  const row = (t, st, cls, go) => h('li', { class: cls }, h('button', { class: 'row', title: `${t.id} · ${t.project}`, onclick: go },
+    h('span', { class: 'name' }, st.dot === undefined ? null : dot(st.dot), h('span', {}, t.title)),
+    cls === 'past' ? h('span', { class: 'meta' }, ago(t.updated)) : null,
+    h('span', { class: `sub${st.question ? ' asks' : ''}${st.warn ? ' warn' : ''}` }, st.question || st.sub)));
+  const jump = (t) => () => {
+    if (!pinned()) togglePanel(false);
+    if (t.st.question) return ask(t);
+    if (!showInChat(t.id)) openTask(t);
+  };
+  const openRows = open.filter(hit).map((t) => row(t, t.st, 'open', jump(t)));
+  const pastRows = past.filter(hit).map((t) => row(t, taskState(t), 'past', () => openTask(t)));
+  $('tasks').replaceChildren(...openRows,
     ...(openRows.length && pastRows.length ? [h('li', { class: 'group' }, T.groupEnded)] : []),
     ...pastRows,
-    ...(openRows.length || pastRows.length ? [] : [h('li', {}, h('p', { class: 'none' }, T.noTasks))]),
-  );
-  // Narrow windows hide the list, so its tab says when something waits.
-  $('switch-dot').className = open.some((t) => t.st.asks) ? 'dot wait' : '';
-
-  // collapsed rail: one button per task, status dot in the corner
-  const railBtn = (t, d) => h('li', {}, h('button', { title: `${t.id} ${t.title}`, 'aria-label': `${t.id} ${t.title}`, 'aria-current': sel(t.id), onclick: () => selectTask(t.id) }, t.id, d === null ? null : dot(d)));
-  $('rail').replaceChildren(
-    ...open.map((t) => railBtn(t, t.st.dot)),
-    ...(past.length && open.length ? [h('li', { class: 'sep', 'aria-hidden': 'true' })] : []),
-    ...past.map((t) => railBtn(t, null)),
-  );
+    ...(openRows.length || pastRows.length ? [] : [h('li', { class: 'none' }, find ? T.noMatch : T.noTasks)]));
 }
 
-function setCollapsed(on) {
-  $('app').classList.toggle('collapsed', on);
-  const b = $('side-toggle');
-  b.setAttribute('aria-expanded', String(!on));
-  b.title = on ? T.expand : T.collapse;
+const pageTitle = document.title;
+const pinned = () => $('app').classList.contains('pinned');
+function togglePanel(on) {
+  $('tasks-panel').hidden = !on;
+  $('tasks-btn').setAttribute('aria-expanded', String(on));
+  if (!on) { $('tasks-find').value = ''; return; }
+  if (current) renderTasks();
+}
+function setPinned(on) {
+  $('app').classList.toggle('pinned', on);
+  const b = $('tasks-pin');
+  b.setAttribute('aria-pressed', String(on));
+  b.title = on ? T.unpin : T.pin;
   b.setAttribute('aria-label', b.title);
-  localStorage.setItem('ccsa-side', on ? 'collapsed' : 'open');
+  localStorage.setItem('ccsa-pinned', on ? '1' : '');
 }
-$('side-toggle').addEventListener('click', () => setCollapsed(!$('app').classList.contains('collapsed')));
-{
-  const saved = localStorage.getItem('ccsa-side');
-  setCollapsed(saved ? saved === 'collapsed' : window.innerWidth < 1280);
-}
-
-// ---------- panes on narrow screens ----------
-function showPane(name) {
-  $('app').classList.toggle('show-chat', name === 'chat');
-  $('app').classList.toggle('show-side', name === 'side');
-  document.querySelectorAll('[data-pane]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.pane === name)));
-}
-document.querySelectorAll('[data-pane]').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
+$('tasks-btn').addEventListener('click', () => {
+  const on = $('tasks-panel').hidden;
+  if (!on) setPinned(false);
+  togglePanel(on);
+  if (on && matchMedia('(hover: hover)').matches) $('tasks-find').focus();
+});
+$('tasks-pin').addEventListener('click', () => setPinned(!pinned()));
+$('tasks-find').addEventListener('input', () => renderTasks());
+document.addEventListener('pointerdown', (e) => {
+  if (!$('tasks-panel').hidden && !pinned() && !e.target.closest('#tasks-panel, #tasks-btn, dialog')) togglePanel(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('tasks-panel').hidden && !pinned() && !$('task-dialog').open) { togglePanel(false); $('tasks-btn').focus(); }
+});
+setPinned(!!localStorage.getItem('ccsa-pinned') && window.innerWidth > 1000);
+if (pinned()) togglePanel(true);
 
 // ---------- actions ----------
 let startingUntil = 0;
@@ -674,18 +814,29 @@ async function resumeHub() {
   try { await post('/api/resume'); } catch {}
   refreshState();
 }
+// The result first, then what was asked for; what happened stays folded.
 async function openTask(t) {
   const d = $('task-dialog');
-  $('task-dialog-title').textContent = `${t.id} ${t.title}`;
-  $('task-dialog-body').textContent = '…';
-  d.showModal();
-  try {
-    const r = await api(`/api/task?file=${encodeURIComponent(t.file)}`);
-    $('task-dialog-body').innerHTML = markdown(r.text.replace(/^# .*\n/, ''));
-  } catch (e) { $('task-dialog-body').textContent = e.message; }
+  const box = $('task-dialog-body');
+  $('task-dialog-title').textContent = t.title;
+  box.textContent = '…';
+  if (!d.open) d.showModal();
+  let text;
+  try { text = (await api(`/api/task?file=${encodeURIComponent(t.file)}`)).text; } catch (e) { box.textContent = e.message; return; }
+  const part = {};
+  for (const p of text.split(/^## /m).slice(1)) part[p.split('\n', 1)[0].trim()] = p.slice(p.indexOf('\n') + 1).trim();
+  const prose = (md) => { const el = h('div', { class: 'prose' }); el.innerHTML = markdown(md); return el; };
+  const st = taskState(t);
+  const log = (part.Log || '').split('\n').filter((l) => l.startsWith('- '));
+  box.replaceChildren(...[
+    h('p', { class: `task-now${st.warn ? ' warn' : ''}` }, [taskStatusText(t), isPast(t) ? ago(t.updated) : '', t.project].filter(Boolean).join(' · ')),
+    part.Outcome ? h('section', {}, h('h3', {}, T.result), prose(part.Outcome)) : st.question || st.warn ? h('section', {}, prose(st.question || st.sub)) : null,
+    part.Request ? h('section', {}, h('h3', {}, T.request), prose(part.Request.replace(/^> ?/gm, '').replace(/^\(\d{4}-\d\d-\d\d\)$/m, '').trim())) : null,
+    log.length ? h('details', {}, h('summary', {}, T.process(log.length)), prose(log.join('\n'))) : null,
+    messages.querySelector(`.task-line[data-task="${CSS.escape(t.id)}"]`) ? h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => { d.close(); if (!pinned()) togglePanel(false); showInChat(t.id); } }, T.inChat)) : null,
+  ].filter(Boolean));
 }
 document.querySelectorAll('dialog [data-close]').forEach((b) => b.addEventListener('click', () => b.closest('dialog').close()));
-$('task-dialog').addEventListener('close', () => { selected = null; renderSide(); });
 
 // composer
 const input = $('input');
@@ -718,21 +869,29 @@ $('composer').addEventListener('submit', async (e) => {
     if (!await reply({ text })) { input.value = text; grow(); }
     return;
   }
-  const el = h('div', { class: 'msg user pending', 'data-text': text.trim() }, h('div', { class: 'bubble' }, text));
+  input.value = ''; grow();
+  const asked = askedTask();
+  if (!await (asked ? answerTask(asked, text) : deliver(text))) { input.value = text; grow(); }
+});
+
+// Send a message to the Router; show it at once, faint until it has arrived.
+async function deliver(text) {
+  const el = h('div', { class: 'msg user pending', 'data-text': text.trim() }, bubble(text));
   messages.querySelector('.empty')?.remove();
   messages.append(el);
   pendingEls.push(el);
-  input.value = ''; grow(); toBottom();
+  toBottom();
   try {
     await post('/api/send', { text });
+    return true;
   } catch (err) {
     el.remove(); pendingEls = pendingEls.filter((p) => p !== el);
-    input.value = text; grow();
     const why = err.data && err.data.error;
     notice(why === 'router-down' ? T.sendFailed : why === 'asking' ? T.askFirst : T.sendError(err.message));
     refreshState();
+    return false;
   }
-});
+}
 
 // ---------- live updates ----------
 async function refreshState() {
@@ -757,7 +916,7 @@ function connect() {
 async function resync() {
   try {
     const c = await api('/api/chat');
-    if (c.seq < lastSeq) { messages.replaceChildren(); lastSeq = 0; group = null; }
+    if (c.seq < lastSeq) { messages.replaceChildren(); lastSeq = 0; group = null; turn = null; }
     addItems(c.items, { initial: lastSeq === 0 });
   } catch {}
 }

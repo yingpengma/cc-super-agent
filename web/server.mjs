@@ -89,8 +89,13 @@ const KINDS = {
   Edit: 'edit', Write: 'edit', NotebookEdit: 'edit', Read: 'read', Grep: 'search', Glob: 'search',
   Bash: 'run', WebSearch: 'web', WebFetch: 'web', SendMessage: 'message', SendToProject: 'message',
 };
+// Ids of the tasks a command sends to a Worker.
+const dispatched = (command) => [...String(command || '').matchAll(/(?:^|[\s;&|/])bin\/dispatch\s+["']?(\d+)\b/g)].map((m) => m[1]);
 function toolKind(name, input = {}) {
-  if (name === 'Bash' && /(^|[\s;&|/])bin\/dispatch\s+\d/.test(input.command || '')) return 'dispatch';
+  if (name === 'Bash') {
+    if (dispatched(input.command).length) return 'dispatch';
+    if (/(^|[\s;&|/])bin\/task\s+\w/.test(input.command || '')) return 'record';
+  }
   return KINDS[name] || 'other';
 }
 
@@ -112,6 +117,10 @@ function itemsFrom(o) {
       for (const b of content) {
         if (b.type !== 'tool_result') continue;
         const id = `${o.uuid}:${b.tool_use_id}`;
+        // `bin/task new` prints "012 tasks/012-homepage-font.md": the task was
+        // born in this turn, and the page shows it here.
+        const born = textOf(b.content).match(/^(\d+) tasks\/\1-[\w.-]*\.md$/m);
+        if (born && !b.is_error) out.push({ id: `${id}:task`, role: 'task', ts, task: born[1] });
         // What the user answered to a question, or said about a plan, is part
         // of the conversation, though Claude Code files it as a tool result.
         const said = b.is_error && textOf(b.content).match(/the user said:\n([\s\S]*?)(?:\n\nNote: The user's next|$)/);
@@ -140,6 +149,7 @@ function itemsFrom(o) {
     blocks.forEach((b, i) => {
       if (b.type === 'text' && b.text.trim()) out.push({ id: `${o.uuid}:${i}`, role: 'assistant', ts, text: b.text });
       else if (b.type === 'tool_use') out.push({ id: `${o.uuid}:${i}`, role: 'tool', ts, tool: b.id, name: b.name, kind: toolKind(b.name, b.input), key: (b.input && (b.input.file_path || b.input.notebook_path)) || b.id, text: toolSummary(b.name, b.input) });
+      if (b.type === 'tool_use' && b.name === 'Bash') for (const id of new Set(dispatched(b.input && b.input.command))) out.push({ id: `${o.uuid}:${i}:${id}`, role: 'task', ts, task: id });
     });
   }
   return out;
@@ -208,11 +218,6 @@ function frontMatter(text) {
   return { fields, body: text.slice(m[0].length) };
 }
 
-function taskStatus(file) {
-  const t = read(rel(file));
-  return t === null ? null : frontMatter(t).fields.status || '';
-}
-
 function parseIndex() {
   const text = read(rel('INDEX.md')) || '';
   const alerts = [], tasks = [];
@@ -224,13 +229,13 @@ function parseIndex() {
     const [, label, file] = m;
     const parts = line.split(' · ');
     const proj = (parts[1] || '').match(/\[([^\]]+)\]/);
-    const note = parts.slice(2).join(' · ').trim();
+    const { fields } = frontMatter(read(rel(file)) || '');
     const idm = label.match(/^(\d+)\s+(.*)$/);
     tasks.push({
       id: idm ? idm[1] : label, title: idm ? idm[2] : label, file,
       project: proj ? proj[1] : (parts[1] || '').trim(),
-      note: note.replace(/^⚠\s*/, ''), warn: line.includes('⚠'),
-      status: taskStatus(file),
+      status: fields.status || '', note: fields.note || '', flag: fields.flag || '', warn: line.includes('⚠'),
+      updated: fields.updated || '',
     });
   }
   return { alerts, tasks };
@@ -259,7 +264,8 @@ function pastTasks(openFiles) {
     const { fields, body } = frontMatter(read(rel(file)) || '');
     const head = (body.match(/^#\s+(.+)$/m) || [])[1] || n.replace(/\.md$/, '');
     const idm = head.match(/^(\d+)\s+(.*)$/);
-    const outcome = ((body.split(/^## Outcome\s*$/m)[1] || '').trim().split('\n')[0] || '').slice(0, 200);
+    const result = (body.split(/^## Outcome\s*$/m)[1] || '').trim().split('\n')[0];
+    const outcome = result.length > 200 ? `${result.slice(0, 199).trimEnd()}…` : result;
     let updated = fields.updated || '';
     if (!updated) { try { updated = fs.statSync(rel(file)).mtime.toISOString(); } catch {} }
     return {

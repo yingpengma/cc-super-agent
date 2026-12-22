@@ -29,4 +29,4 @@ End every turn with exactly this, and nothing after it:
 
 Status: ready | blocked | failed | dropped
 Result: one or two sentences. Say plainly what is unfinished.
-Question: at most one concrete question for the user, only if they must decide something. Otherwise: none
+Question: at most one concrete question for the user, only if they must decide something. If it has two to four short answers, end with them in brackets: Which font for the title? [Song / Hei]. Otherwise: none

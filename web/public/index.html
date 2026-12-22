@@ -14,14 +14,13 @@
 <svg class="sprite" width="0" height="0" aria-hidden="true">
   <defs>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7" /></symbol>
-    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l14-8z" /></symbol>
-    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM12 8v4M12 16h.01" /></symbol>
     <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6" /></symbol>
-    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
+    <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M15 4v16" /></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01" /></symbol>
   </defs>
 </svg>
@@ -40,26 +39,7 @@
   </form>
 </div>
 
-<div id="app" class="app show-chat" hidden>
-  <nav class="switch seg" role="tablist">
-    <button role="tab" class="seg-item" data-pane="side" aria-selected="false"><svg><use href="#i-panel"/></svg><span data-i18n="tasks"></span><span id="switch-dot"></span></button>
-    <button role="tab" class="seg-item" data-pane="chat" aria-selected="true"><svg><use href="#i-chat"/></svg><span>Router</span></button>
-  </nav>
-
-  <aside class="pane side" id="side" aria-labelledby="side-title">
-    <div class="side-head">
-      <span class="side-title" id="side-title" data-i18n="tasks"></span>
-      <button id="side-toggle" class="icon-btn" aria-controls="side" aria-expanded="true"><svg><use href="#i-panel"/></svg></button>
-    </div>
-    <div class="side-full">
-      <div id="alerts"></div>
-      <div class="side-list">
-        <ul class="list" id="tasks"></ul>
-      </div>
-    </div>
-    <ul class="rail" id="rail"></ul>
-  </aside>
-
+<div id="app" class="app" hidden>
   <section class="pane main">
     <header class="top">
       <div class="title">
@@ -67,7 +47,9 @@
         <p id="router-status" aria-live="polite"></p>
       </div>
       <div id="pause-area"></div>
+      <button id="tasks-btn" class="tasks-btn" aria-controls="tasks-panel" aria-expanded="false"><span id="tasks-sum"></span><svg><use href="#i-tasks"/></svg></button>
     </header>
+    <div id="alerts"></div>
 
     <div class="view">
       <div class="chat-scroll" id="chat-scroll" tabindex="-1">
@@ -87,6 +69,14 @@
       </div>
     </div>
   </section>
+
+  <aside id="tasks-panel" class="tasks-panel" data-i18n-label="tasks" hidden>
+    <div class="tasks-head">
+      <input id="tasks-find" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="findTask" data-i18n-label="findTask">
+      <button id="tasks-pin" class="icon-btn"><svg><use href="#i-pin"/></svg></button>
+    </div>
+    <ul class="list" id="tasks"></ul>
+  </aside>
 </div>
 
 <dialog id="task-dialog" class="sheet" aria-labelledby="task-dialog-title">
@@ -94,7 +84,7 @@
     <h2 id="task-dialog-title"></h2>
     <button class="icon-btn" data-close data-i18n-label="close"><svg><use href="#i-x"/></svg></button>
   </div>
-  <div class="sheet-body prose" id="task-dialog-body"></div>
+  <div class="sheet-body" id="task-dialog-body"></div>
 </dialog>
 </body>
 </html>
